@@ -133,7 +133,7 @@ button:focus-visible, .filebtn:focus-within, input[type="text"]:focus-visible, s
 .filebtn.primary { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 .filebtn input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
-.thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .thumbs .thumb {
   position: relative;
   padding: 0; min-height: 0;
@@ -159,13 +159,13 @@ button:focus-visible, .filebtn:focus-within, input[type="text"]:focus-visible, s
 /* save tick on the photo itself: tap to include or leave out */
 .thumbs .pick {
   position: absolute; top: 0; right: 0;
-  width: 44px; height: 44px; min-height: 0; padding: 0;
+  width: 36px; height: 36px; min-height: 0; padding: 0;
   border: 0; background: none;
 }
 .thumbs .pick::after {
   content: "✓";
-  position: absolute; top: 6px; right: 6px;
-  width: 26px; height: 26px; line-height: 23px;
+  position: absolute; top: 4px; right: 4px;
+  width: 24px; height: 24px; line-height: 21px;
   border-radius: 50%;
   border: 2px solid #ffffff;
   background: rgba(36, 39, 43, 0.6);
@@ -175,7 +175,8 @@ button:focus-visible, .filebtn:focus-within, input[type="text"]:focus-visible, s
 }
 .thumbs .pick[aria-pressed="true"]::after { background: #ee8031; color: #ffffff; }
 .thumbs .thumb[aria-pressed="true"] { border-color: var(--accent); }
-.thumbs .thumb:empty, .thumbs .thumb:not(:has(canvas)) { font-size: 15px; font-weight: 600; color: var(--accent); background: var(--accent-soft); }
+.thumbs .thumb .mark { font-size: 10px; padding: 0 5px; }
+.thumbs .thumb:empty, .thumbs .thumb:not(:has(canvas)) { font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); }
 
 .tools { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: -6px; }
 .tools button {
@@ -278,7 +279,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     <canvas id="canvas" width="1200" height="1152" aria-label="주차 사진. 차를 탭하면 표시됩니다."></canvas>
     <span class="badge" id="exampleBadge">예시</span>
   </div>
-  <p class="hint" id="hint">사진을 촬영하거나 앨범에서 고르세요. 3장까지 담을 수 있습니다.</p>
+  <p class="hint" id="hint">사진을 촬영하거나 앨범에서 고르세요. 4장까지 담을 수 있습니다.</p>
 
   <div class="thumbs" id="thumbs" aria-label="담은 사진" hidden>
     <div class="cell">
@@ -292,6 +293,10 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     <div class="cell">
       <button type="button" class="thumb" data-slot="2" aria-pressed="false">＋ 촬영</button>
       <button type="button" class="pick" data-pick="2" aria-pressed="true" aria-label="사진 3 저장에 포함" hidden></button>
+    </div>
+    <div class="cell">
+      <button type="button" class="thumb" data-slot="3" aria-pressed="false">＋ 촬영</button>
+      <button type="button" class="pick" data-pick="3" aria-pressed="true" aria-label="사진 4 저장에 포함" hidden></button>
     </div>
   </div>
   <div class="tools" id="photoTools" hidden>
@@ -313,7 +318,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   </div>
 
   <fieldset>
-    <legend>차 키 위치 (마지막 사진 문구)</legend>
+    <legend>차 키 위치 (첫 번째 사진 문구)</legend>
     <div class="seg">
       <label><input type="radio" name="keyWhere" id="keyWheel" value="wheel" checked><span>바퀴에</span></label>
       <label><input type="radio" name="keyWhere" id="keyInside" value="inside"><span>차안에</span></label>
@@ -380,6 +385,10 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
         <input id="showLogo" type="checkbox" checked>
         두고가 로고 넣기
       </label>
+      <div class="field" id="dirBox" hidden>
+        <button type="button" id="pickDir">갤럭시 저장 폴더 고르기</button>
+        <p class="note" id="dirNote">아직 고른 폴더가 없습니다. 저장을 누르면 한 번 묻습니다.</p>
+      </div>
       <p class="note">사진은 이 폰 안에서만 처리되고 어디에도 올라가지 않습니다.</p>
     </div>
   </details>
@@ -413,7 +422,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 
   var MAX_SIDE = 1600;          // keeps files small enough for MMS while text stays sharp
   var MERGED_W = 1080;          // width of the combined image
-  var MAX_PHOTOS = 3;
+  var MAX_PHOTOS = 4;
   var SIZE = { s: 0.045, m: 0.075, l: 0.11 };
   var FONT = '"IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
   var RECENT_KEY = "parkmark.recent";
@@ -637,8 +646,9 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   // one photo (or the example scene when p is null) with logo, marker and caption
   function drawSingle(c, p, bare) {
     var W = p ? p.W : 1200, H = p ? p.H : 900;
-    var isLast = !!p && photos.length > 1 && photos.indexOf(p) === photos.length - 1;
-    var text = (isLast && keyText()) ? keyText() : captionText();
+    // photo 1 is the key photo: it carries the key phrase instead of the location
+    var isKeyPhoto = !!p && photos.length > 1 && photos.indexOf(p) === 0;
+    var text = (isKeyPhoto && keyText()) ? keyText() : captionText();
     var time = "";
     var bandH = bare ? 0 : bandHeight(W, text, time);
     var top = bare ? 0 : logoHeight(W);
@@ -663,7 +673,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var heights = list.map(function (p) { return Math.round(p.H * W / p.W); });
     var sum = heights.reduce(function (a, b) { return a + b; }, 0) + gap * (list.length - 1);
     var text = captionText();
-    var time = photos[photos.length - 1].sel ? keyText() : "";
+    var time = photos[0].sel ? keyText() : "";
     var bandH = bandHeight(W, text, time);
     var top = logoHeight(W);
     c.width = W;
@@ -758,7 +768,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   function setHint() {
     var n = photos.length;
     if (!n) {
-      hint.textContent = "사진을 촬영하거나 앨범에서 고르세요. 3장까지 담을 수 있습니다.";
+      hint.textContent = "사진을 촬영하거나 앨범에서 고르세요. 4장까지 담을 수 있습니다.";
     } else if (photos[cur].marker) {
       hint.textContent = "사진 " + (cur + 1) + "/" + n + " · 표시했습니다. 다른 곳을 탭하면 옮겨집니다.";
     } else {
@@ -810,7 +820,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       saved = false;
       hideRedo();
       if (failed) setStatus("열 수 없는 사진이 " + failed + "장 있었습니다. 다른 사진을 골라 주세요.");
-      else if (skipped) setStatus("3장까지만 담을 수 있어 " + skipped + "장은 넣지 않았습니다.");
+      else if (skipped) setStatus(MAX_PHOTOS + "장까지만 담을 수 있어 " + skipped + "장은 넣지 않았습니다.");
       else setStatus("");
       setHint();
       render();
@@ -1016,7 +1026,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 
   function baseName() {
     var d = photos[0].stamp;
-    return "주차위치_" + pad(d.getMonth() + 1) + pad(d.getDate()) + "_" + pad(d.getHours()) + pad(d.getMinutes());
+    return "주차위치_" + pad(d.getMonth() + 1) + pad(d.getDate()) + "_" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
   }
 
   /* ZIP with the photos stored as they are (JPEG is already compressed) */
@@ -1174,7 +1184,72 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   // to the phone (Gallery > Download) and a separate button opens the share sheet.
   var IS_ANDROID = /Android/i.test(navigator.userAgent || "");
 
+  /* Android: write every photo into a folder the user picks once (File System Access API).
+     This avoids the browser's one-download-per-tap limit, so one tap saves all photos. */
+  var CAN_DIR = STANDALONE && IS_ANDROID && typeof window.showDirectoryPicker === "function" && !!window.indexedDB;
+  var memDir = null, dirDeclined = false;
+  var dirNote = document.getElementById("dirNote");
+  function kv(mode, fn) {
+    return new Promise(function (resolve, reject) {
+      var open = indexedDB.open("parkmark", 1);
+      open.onupgradeneeded = function () { open.result.createObjectStore("kv"); };
+      open.onerror = function () { reject(open.error); };
+      open.onsuccess = function () {
+        var tx = open.result.transaction("kv", mode);
+        var q = fn(tx.objectStore("kv"));
+        tx.oncomplete = function () { resolve(q && q.result); };
+        tx.onerror = function () { reject(tx.error); };
+      };
+    });
+  }
+  function showDirName() {
+    dirNote.textContent = memDir
+      ? "저장 폴더: " + memDir.name
+      : "아직 고른 폴더가 없습니다. 저장을 누르면 한 번 묻습니다.";
+  }
+  async function pickDir() {
+    var h = await window.showDirectoryPicker({ id: "dugoga", mode: "readwrite", startIn: "pictures" });
+    memDir = h;
+    dirDeclined = false;
+    kv("readwrite", function (st) { return st.put(h, "dir"); }).catch(function () {});
+    showDirName();
+    return h;
+  }
+  // must run right after the tap: asks for the folder, or for permission to the remembered one
+  async function ensureDir() {
+    if (memDir) {
+      try {
+        var perm = await memDir.queryPermission({ mode: "readwrite" });
+        if (perm !== "granted") perm = await memDir.requestPermission({ mode: "readwrite" });
+        if (perm === "granted") return memDir;
+      } catch (e) {}
+    }
+    return pickDir();
+  }
+  async function writeToDir(dir, jobs, blobs) {
+    for (var k = 0; k < blobs.length; k++) {
+      var fh = await dir.getFileHandle(jobs[k].name, { create: true });
+      var w = await fh.createWritable();
+      await w.write(blobs[k]);
+      await w.close();
+    }
+  }
+  if (CAN_DIR) {
+    document.getElementById("dirBox").hidden = false;
+    kv("readonly", function (st) { return st.get("dir"); }).then(function (h) {
+      if (h && !memDir) { memDir = h; showDirName(); }
+    }).catch(function () {});
+    document.getElementById("pickDir").addEventListener("click", function () {
+      pickDir().then(function () { setStatus("저장 폴더를 정했습니다."); }).catch(function () {});
+    });
+  }
+
   async function saveStandalone(jobs, mode) {
+    var dir = null;
+    if (CAN_DIR && mode !== "share" && !dirDeclined) {
+      try { dir = await ensureDir(); }
+      catch (e) { dirDeclined = true; dir = null; }   // cancelled: use ordinary downloads this time
+    }
     var blobs = await blobsFrom(jobs, 0);
     var isZip = /\.zip$/.test(jobs[0].name);
     var files = null;
@@ -1197,6 +1272,14 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
         setStatus("");
       }
       return;
+    }
+    if (dir) {
+      try {
+        await writeToDir(dir, jobs, blobs);
+        markSaved();
+        setStatus((blobs.length > 1 ? blobs.length + "장을 " : "") + "\"" + dir.name + "\" 폴더에 저장했습니다.");
+        return;
+      } catch (e) { memDir = null; showDirName(); }   // folder gone or refused: fall back to downloads
     }
     // ordinary downloads, one after another. From the second file on, the browser may ask
     // "allow multiple downloads?" once; until that is allowed only the first file arrives.
