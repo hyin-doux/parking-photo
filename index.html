@@ -101,6 +101,8 @@ h1 {
   padding: 2px 10px;
   border-radius: 999px;
 }
+.tip { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--ink); font-size: 14px; }
+.tip a { color: var(--accent); font-weight: 600; }
 .hint { margin: -4px 0 0; font-size: 14px; color: var(--muted); min-height: 21px; }
 .hint strong { color: var(--accent); font-weight: 600; }
 
@@ -275,6 +277,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 <main class="app">
   <h1>주차 위치 표시</h1>
 
+  <p class="tip" id="browserTip" hidden></p>
+
   <div class="stage">
     <canvas id="canvas" width="1200" height="1152" aria-label="주차 사진. 차를 탭하면 표시됩니다."></canvas>
     <span class="badge" id="exampleBadge">예시</span>
@@ -323,6 +327,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       <label><input type="radio" name="keyWhere" id="keyWheel" value="wheel" checked><span>바퀴에</span></label>
       <label><input type="radio" name="keyWhere" id="keyInside" value="inside"><span>차안에</span></label>
     </div>
+    <input id="keyText" type="text" autocomplete="off" maxlength="40" aria-label="바퀴에 문구 (고칠 수 있습니다)" value="차량 키는 운전석 뒷바퀴에 놓아두었습니다.">
+    <input id="keyTextInside" type="text" autocomplete="off" maxlength="40" aria-label="차안에 문구 (고칠 수 있습니다)" value="차량 키는 차량 안에 두었습니다." hidden>
   </fieldset>
 
   <div class="field">
@@ -373,14 +379,6 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
           <label><input type="radio" name="size" id="sizeL" value="l"><span>크게</span></label>
         </div>
       </fieldset>
-      <div class="field">
-        <label class="lbl" for="keyText">"바퀴에" 문구</label>
-        <input id="keyText" type="text" autocomplete="off" maxlength="40" value="차량 키는 운전석 뒷바퀴에 놓아두었습니다.">
-      </div>
-      <div class="field">
-        <label class="lbl" for="keyTextInside">"차안에" 문구</label>
-        <input id="keyTextInside" type="text" autocomplete="off" maxlength="40" value="차량 키는 차량 안에 두었습니다.">
-      </div>
       <label class="check" for="showLogo">
         <input id="showLogo" type="checkbox" checked>
         두고가 로고 넣기
@@ -739,6 +737,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     badge.hidden = n > 0;
     thumbs.hidden = n === 0;
     var m = chosen().length;
+    keyInput.hidden = keyInside.checked;
+    keyInputInside.hidden = !keyInside.checked;
     photoTools.hidden = n === 0;
     clearMark.disabled = !(p && p.marker);
     removePhoto.disabled = !p;
@@ -819,7 +819,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       resumeAt = 0;
       saved = false;
       hideRedo();
-      if (failed) setStatus("열 수 없는 사진이 " + failed + "장 있었습니다. 다른 사진을 골라 주세요.");
+      if (failed) setStatus("열 수 없는 사진이 " + failed + "장 있었습니다. 갤러리의 HEIF(고효율) 사진이면 JPG 사진으로 골라 주세요.");
       else if (skipped) setStatus(MAX_PHOTOS + "장까지만 담을 수 있어 " + skipped + "장은 넣지 않았습니다.");
       else setStatus("");
       setHint();
@@ -835,6 +835,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   ["fileCamera", "fileAlbum"].forEach(function (id) {
     var el = document.getElementById(id);
     el.addEventListener("change", function () {
+      if (!el.files || !el.files.length) { setStatus("사진이 넘어오지 않았습니다. 다시 골라 주세요."); return; }
       var wasFull = photos.length >= MAX_PHOTOS;
       addFiles(el.files, id === "fileCamera" && !wasFull);
       el.value = "";
@@ -925,8 +926,17 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   });
   placeInput.addEventListener("input", render);
   showLogo.addEventListener("change", render);
-  keyInput.addEventListener("input", render);
-  keyInputInside.addEventListener("input", render);
+  // edited key phrases stay on this phone
+  [[keyInput, "parkmark.key.wheel"], [keyInputInside, "parkmark.key.inside"]].forEach(function (pair) {
+    try {
+      var v = localStorage.getItem(pair[1]);
+      if (typeof v === "string" && v.trim()) pair[0].value = v.slice(0, 40);
+    } catch (e) {}
+    pair[0].addEventListener("input", function () {
+      try { localStorage.setItem(pair[1], pair[0].value); } catch (e) {}
+      render();
+    });
+  });
   Array.prototype.forEach.call(document.querySelectorAll('input[name="keyWhere"]'), function (el) {
     el.addEventListener("change", render);
   });
@@ -1233,6 +1243,20 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       await w.write(blobs[k]);
       await w.close();
     }
+  }
+  if (STANDALONE && IS_ANDROID && !CAN_DIR) {
+    var tip = document.getElementById("browserTip");
+    var isSamsung = /SamsungBrowser/i.test(navigator.userAgent || "");
+    tip.textContent = isSamsung
+      ? "삼성 인터넷에서는 사진이 한 번에 한 장만 저장됩니다. 크롬에서 열면 여러 장이 한 번에 저장됩니다. "
+      : "이 브라우저에서는 사진이 한 번에 한 장만 저장됩니다. 크롬을 최신 버전으로 업데이트한 뒤 크롬에서 열어 주세요. ";
+    if (/^https:/.test(location.href)) {
+      var a = document.createElement("a");
+      a.href = "intent://" + location.host + location.pathname + "#Intent;scheme=https;package=com.android.chrome;end";
+      a.textContent = "크롬으로 열기";
+      tip.appendChild(a);
+    }
+    tip.hidden = false;
   }
   if (CAN_DIR) {
     document.getElementById("dirBox").hidden = false;
