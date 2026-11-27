@@ -759,6 +759,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     if (n > 0 && m === 0) saveBtn.textContent = "저장할 사진을 선택하세요";
     else if (m < 2) saveBtn.textContent = "이미지 저장";
     else if (modeZip.checked) saveBtn.textContent = "선택한 " + m + "장 ZIP으로 저장";
+    else if (modeSplit.checked && STEP_MODE) saveBtn.textContent = "사진 " + (Math.min(resumeAt, m - 1) + 1) + "/" + m + " 저장";
     else if (modeSplit.checked) saveBtn.textContent = resumeAt > 0 && resumeAt < m
       ? "나머지 " + (m - resumeAt) + "장 이어서 저장"
       : "선택한 " + m + "장 모두 저장";
@@ -1197,6 +1198,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   /* Android: write every photo into a folder the user picks once (File System Access API).
      This avoids the browser's one-download-per-tap limit, so one tap saves all photos. */
   var CAN_DIR = STANDALONE && IS_ANDROID && typeof window.showDirectoryPicker === "function" && !!window.indexedDB;
+  // Samsung Internet and other Android browsers without folder access: one download per tap
+  var STEP_MODE = STANDALONE && IS_ANDROID && !CAN_DIR;
   var memDir = null, dirDeclined = false;
   var dirNote = document.getElementById("dirNote");
   function kv(mode, fn) {
@@ -1248,8 +1251,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var tip = document.getElementById("browserTip");
     var isSamsung = /SamsungBrowser/i.test(navigator.userAgent || "");
     tip.textContent = isSamsung
-      ? "삼성 인터넷에서는 사진이 한 번에 한 장만 저장됩니다. 크롬에서 열면 여러 장이 한 번에 저장됩니다. "
-      : "이 브라우저에서는 사진이 한 번에 한 장만 저장됩니다. 크롬을 최신 버전으로 업데이트한 뒤 크롬에서 열어 주세요. ";
+      ? "삼성 인터넷은 저장 버튼을 누를 때마다 한 장씩 갤러리(Download 앨범)에 저장합니다. 한 번에 모두 저장하려면 \"한 장으로\"를 쓰거나 크롬에서 여세요. "
+      : "이 브라우저는 저장 버튼을 누를 때마다 한 장씩 갤러리(Download 앨범)에 저장합니다. 한 번에 모두 저장하려면 \"한 장으로\"를 쓰거나 최신 크롬에서 여세요. ";
     if (/^https:/.test(location.href)) {
       var a = document.createElement("a");
       a.href = "intent://" + location.host + location.pathname + "#Intent;scheme=https;package=com.android.chrome;end";
@@ -1304,6 +1307,20 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
         setStatus((blobs.length > 1 ? blobs.length + "장을 " : "") + "\"" + dir.name + "\" 폴더에 저장했습니다.");
         return;
       } catch (e) { memDir = null; showDirName(); }   // folder gone or refused: fall back to downloads
+    }
+    if ((STEP_MODE || (IS_ANDROID && !dir)) && blobs.length > 1) {
+      // every tap is its own download, which the browser always accepts
+      var i = Math.min(resumeAt, blobs.length - 1);
+      anchorSave(jobs[i].name, blobs[i]);
+      if (i < blobs.length - 1) {
+        resumeAt = i + 1;
+        setStatus((i + 1) + "/" + blobs.length + " 저장했습니다. 저장 버튼을 다시 눌러 주세요.");
+      } else {
+        resumeAt = 0;
+        markSaved();
+        setStatus(blobs.length + "장을 모두 저장했습니다. 갤러리의 Download 앨범에 있습니다.");
+      }
+      return;
     }
     // ordinary downloads, one after another. From the second file on, the browser may ask
     // "allow multiple downloads?" once; until that is allowed only the first file arrives.
