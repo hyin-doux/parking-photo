@@ -242,6 +242,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 .savebar-inner { max-width: 508px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
 .save-row { display: flex; gap: 10px; }
 #resetBtn { flex: 0 0 auto; min-height: 54px; min-width: 96px; font-size: 15px; font-weight: 600; }
+#shareBtn { flex: 0 0 auto; min-height: 54px; min-width: 84px; font-size: 15px; font-weight: 600; border-color: var(--save-bg); }
+#resetBtn { min-width: 88px; }
 #resetBtn.ready { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 #saveBtn {
   flex: 1 1 0; min-width: 0; min-height: 54px;
@@ -384,6 +386,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   <div class="savebar-inner">
     <div class="save-row">
       <button id="resetBtn" type="button" disabled>다음 차량</button>
+      <button id="shareBtn" type="button" disabled hidden>보내기</button>
       <button id="saveBtn" type="button" disabled>이미지 저장</button>
     </div>
     <p id="status" role="status" aria-live="polite"></p>
@@ -728,6 +731,9 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     modeBox.hidden = m < 2;
     saveBtn.disabled = busy || m === 0;
     resetBtn.disabled = busy || (n === 0 && !placeInput.value);
+    // the separate share button is only for Android phones on the web page, and not for ZIP
+    shareBtn.hidden = !(typeof STANDALONE !== "undefined" && STANDALONE && IS_ANDROID && navigator.canShare) || (m > 1 && modeZip.checked);
+    shareBtn.disabled = busy || m === 0;
     resetBtn.textContent = resetArmed ? "한 번 더" : "다음 차량";
     resetBtn.className = saved && n > 0 ? "ready" : "";
     if (n === 0) cameraLabel.textContent = "사진 촬영";
@@ -946,6 +952,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   // after a save the set is done, so "next vehicle" may clear everything with one tap
   var saved = false, resetArmed = false, resetTimer = null;
   var resetBtn = document.getElementById("resetBtn");
+  var shareBtn = document.getElementById("shareBtn");
   function markSaved() {
     saved = true;
     pushRecent(placeInput.value.trim());
@@ -1154,11 +1161,16 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   }
 
   // As a website the phone's share sheet takes every chosen photo in one go.
-  async function saveStandalone(jobs) {
+  // Android's share sheet has no "save image", so there the save button downloads straight
+  // to the phone (Gallery > Download) and a separate button opens the share sheet.
+  var IS_ANDROID = /Android/i.test(navigator.userAgent || "");
+
+  async function saveStandalone(jobs, mode) {
     var blobs = await blobsFrom(jobs, 0);
     var isZip = /\.zip$/.test(jobs[0].name);
     var files = null;
-    if (!isZip && navigator.canShare && typeof File === "function") {
+    var wantShare = mode === "share" || !IS_ANDROID;
+    if (wantShare && !isZip && navigator.canShare && typeof File === "function") {
       try {
         files = blobs.map(function (b, k) { return new File([b], jobs[k].name, { type: "image/jpeg" }); });
         if (!navigator.canShare({ files: files })) files = null;
@@ -1177,15 +1189,19 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       }
       return;
     }
-    // no share sheet (computer browsers): ordinary downloads
-    blobs.forEach(function (b, k) { anchorSave(jobs[k].name, b); });
+    // ordinary downloads, one after another so the browser accepts each
+    for (var k = 0; k < blobs.length; k++) {
+      anchorSave(jobs[k].name, blobs[k]);
+      if (k < blobs.length - 1) await wait(500);
+    }
     markSaved();
-    setStatus(blobs.length > 1 ? blobs.length + "장을 저장했습니다." : "저장했습니다.");
+    var where = IS_ANDROID ? " 갤러리의 Download(다운로드) 앨범에서 볼 수 있습니다." : "";
+    setStatus((blobs.length > 1 ? blobs.length + "장을 저장했습니다." : "저장했습니다.") + where);
   }
 
-  async function doSave() {
+  async function doSave(mode) {
     var jobs = buildJobs();
-    if (STANDALONE) return saveStandalone(jobs);
+    if (STANDALONE) return saveStandalone(jobs, mode);
     var downloads = await downloadsPromise;
     if (!downloads) {
       showOverlay(await blobsFrom(jobs, 0));
@@ -1225,18 +1241,21 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     setStatus(jobs.length > 1 ? jobs.length + "장을 저장했습니다. 문자에 첨부해 보내세요." : "저장했습니다. 문자에 첨부해 보내세요.");
   }
 
-  saveBtn.addEventListener("click", function () {
+  function runSave(mode) {
     if (!chosen().length || busy) return;
     busy = true;
     saveBtn.disabled = true;
+    shareBtn.disabled = true;
     setStatus("이미지를 만드는 중입니다…");
-    doSave().catch(function () {
+    doSave(mode).catch(function () {
       setStatus("이미지를 만들지 못했습니다. 사진을 다시 선택해 주세요.");
     }).then(function () {
       busy = false;
       render();
     });
-  });
+  }
+  saveBtn.addEventListener("click", function () { runSave("save"); });
+  shareBtn.addEventListener("click", function () { runSave("share"); });
 
   /* ---------- start ---------- */
 
