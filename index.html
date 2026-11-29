@@ -363,7 +363,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     <legend>여러 장 저장 방식</legend>
     <div class="seg">
       <label><input type="radio" name="mode" id="modeSplit" value="split" checked><span>따로 저장</span></label>
-      <label><input type="radio" name="mode" id="modeOne" value="one"><span>한 장으로</span></label>
+      <label><input type="radio" name="mode" id="modeOne" value="one"><span>묶음 사진</span></label>
       <label><input type="radio" name="mode" id="modeZip" value="zip"><span>ZIP 묶음</span></label>
     </div>
   </fieldset>
@@ -666,10 +666,17 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   }
 
   // all photos stacked into one tall image: logo once on top, caption once at the bottom
+  // bundle image: the chosen photos two across (2x2 for four), logo on top, captions below
   function drawMerged(c, list) {
-    var W = MERGED_W, gap = 10;
-    var heights = list.map(function (p) { return Math.round(p.H * W / p.W); });
-    var sum = heights.reduce(function (a, b) { return a + b; }, 0) + gap * (list.length - 1);
+    var cellW = MERGED_W, gap = 12, cols = list.length > 1 ? 2 : 1;
+    var W = cols * cellW + (cols - 1) * gap;
+    var heights = list.map(function (p) { return Math.round(p.H * cellW / p.W); });
+    var rowH = [];
+    heights.forEach(function (h, i) {
+      var r = Math.floor(i / cols);
+      rowH[r] = Math.max(rowH[r] || 0, h);
+    });
+    var sum = rowH.reduce(function (x, y) { return x + y; }, 0) + gap * (rowH.length - 1);
     var text = captionText();
     var time = photos[0].sel ? keyText() : "";
     var bandH = bandHeight(W, text, time);
@@ -682,15 +689,18 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     drawLogo(W, top);
     var y = top;
     list.forEach(function (p, i) {
-      var s = W / p.W;
+      var r = Math.floor(i / cols), col = i % cols;
+      if (col === 0 && r > 0) y += rowH[r - 1] + gap;
+      var alone = col === 0 && i === list.length - 1 && cols > 1;   // odd one out sits in the middle
+      var x = alone ? (W - cellW) / 2 : col * (cellW + gap);
+      var s = cellW / p.W;
       ctx.save();
-      ctx.translate(0, y);
+      ctx.translate(x, y + (rowH[r] - heights[i]) / 2);
       ctx.scale(s, s);
       ctx.drawImage(p.img, 0, 0, p.W, p.H);
       drawMarker(p.marker, p.W, p.H);
       drawNumber(photos.indexOf(p), photos.length, p.W, p.H);
       ctx.restore();
-      y += heights[i] + gap;
     });
     drawBand(W, top + sum, bandH, text, time);
   }
@@ -763,7 +773,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     else if (modeSplit.checked) saveBtn.textContent = resumeAt > 0 && resumeAt < m
       ? "나머지 " + (m - resumeAt) + "장 이어서 저장"
       : "선택한 " + m + "장 모두 저장";
-    else saveBtn.textContent = "선택한 " + m + "장을 한 장으로 저장";
+    else saveBtn.textContent = m + "장 묶음 사진 저장";
   }
 
   function setHint() {
@@ -1200,6 +1210,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   var CAN_DIR = STANDALONE && IS_ANDROID && typeof window.showDirectoryPicker === "function" && !!window.indexedDB;
   // Samsung Internet and other Android browsers without folder access: one download per tap
   var STEP_MODE = STANDALONE && IS_ANDROID && !CAN_DIR;
+  if (STEP_MODE) document.getElementById("modeOne").checked = true;
   var memDir = null, dirDeclined = false;
   var dirNote = document.getElementById("dirNote");
   function kv(mode, fn) {
@@ -1251,8 +1262,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var tip = document.getElementById("browserTip");
     var isSamsung = /SamsungBrowser/i.test(navigator.userAgent || "");
     tip.textContent = isSamsung
-      ? "삼성 인터넷은 저장 버튼을 누를 때마다 한 장씩 갤러리(Download 앨범)에 저장합니다. 한 번에 모두 저장하려면 \"한 장으로\"를 쓰거나 크롬에서 여세요. "
-      : "이 브라우저는 저장 버튼을 누를 때마다 한 장씩 갤러리(Download 앨범)에 저장합니다. 한 번에 모두 저장하려면 \"한 장으로\"를 쓰거나 최신 크롬에서 여세요. ";
+      ? "삼성 인터넷은 저장 버튼을 누를 때마다 한 장씩 갤러리(Download 앨범)에 저장합니다. 한 번에 모두 저장하려면 \"묶음 사진\"을 쓰거나 크롬에서 여세요. "
+      : "이 브라우저는 저장 버튼을 누를 때마다 한 장씩 갤러리(Download 앨범)에 저장합니다. 한 번에 모두 저장하려면 \"묶음 사진\"을 쓰거나 최신 크롬에서 여세요. ";
     if (/^https:/.test(location.href)) {
       var a = document.createElement("a");
       a.href = "intent://" + location.host + location.pathname + "#Intent;scheme=https;package=com.android.chrome;end";
