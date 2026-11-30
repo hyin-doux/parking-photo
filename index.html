@@ -212,7 +212,9 @@ input[type="text"]::placeholder { color: var(--muted); font-weight: 400; opacity
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips:empty { display: none; }
-.chips button { min-height: 34px; padding: 2px 12px; font-size: 14px; border-radius: 999px; }
+.chips .chip { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); overflow: hidden; }
+.chips button { min-height: 36px; padding: 2px 4px 2px 12px; font-size: 14px; border: 0; border-radius: 0; background: none; }
+.chips button.del { padding: 2px 12px 2px 8px; font-size: 18px; color: var(--muted); }
 
 .seg { display: flex; gap: 8px; }
 .seg label { flex: 1 1 0; min-width: 0; }
@@ -265,6 +267,13 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   gap: 14px; padding: 16px; z-index: 10;
 }
 .overlay p { margin: 0; color: #ffffff; font-weight: 600; text-align: center; }
+.sheet-card { background: var(--surface); color: var(--ink); border-radius: 16px; padding: 18px; width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 12px; }
+.sheet-card strong { font-size: 17px; font-weight: 600; }
+.overlay .sheet-card p { color: var(--ink); font-weight: 400; text-align: left; font-size: 15px; white-space: pre-line; }
+.sheet-btns { display: flex; flex-direction: column; gap: 10px; }
+.sheet-btns button { min-height: 52px; font-size: 16px; font-weight: 600; }
+.sheet-btns button.main { background: var(--save-bg); border-color: var(--save-bg); color: var(--save-ink); }
+.sheet-btns button.done { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 #overlayImgs {
   display: flex; flex-direction: column; gap: 12px; align-items: center;
   max-height: 72vh; overflow-y: auto; width: 100%;
@@ -407,6 +416,14 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   </div>
 </div>
 
+<div class="overlay" id="sheet" hidden>
+  <div class="sheet-card">
+    <strong id="sheetTitle"></strong>
+    <p id="sheetMsg"></p>
+    <div class="sheet-btns" id="sheetBtns"></div>
+  </div>
+</div>
+
 <div class="overlay" id="overlay" hidden>
   <p id="overlayMsg">사진을 길게 눌러 저장하세요</p>
   <div id="overlayImgs"></div>
@@ -418,8 +435,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 (function () {
   "use strict";
 
-  var MAX_SIDE = 1600;          // keeps files small enough for MMS while text stays sharp
-  var MERGED_W = 1080;          // width of the combined image
+  var MAX_SIDE = 1280;          // small files for texting; captions and numbers are drawn at this size, so they stay crisp
+  var MERGED_W = 900;           // width of one photo inside the bundle image
   var MAX_PHOTOS = 4;
   var SIZE = { s: 0.045, m: 0.075, l: 0.11 };
   var FONT = '"IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
@@ -666,23 +683,30 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   }
 
   // all photos stacked into one tall image: logo once on top, caption once at the bottom
-  // bundle image: the chosen photos two across (2x2 for four), logo on top, captions below
+  // bundle image: the chosen photos two across (2x2 for four), logo on top.
+  // Captions sit under their own photo: the key phrase under photo 1, the location
+  // once under the last photo (the photos in between share that location).
   function drawMerged(c, list) {
     var cellW = MERGED_W, gap = 12, cols = list.length > 1 ? 2 : 1;
     var W = cols * cellW + (cols - 1) * gap;
+    var key = keyText(), place = captionText();
+    var texts = list.map(function (p, i) {
+      if (p === photos[0] && photos.length > 1 && key) return key;
+      return i === list.length - 1 ? place : "";
+    });
     var heights = list.map(function (p) { return Math.round(p.H * cellW / p.W); });
-    var rowH = [];
+    var bands = texts.map(function (t) { return bandHeight(cellW, t, ""); });
+    var rowH = [], rowBand = [];
     heights.forEach(function (h, i) {
       var r = Math.floor(i / cols);
       rowH[r] = Math.max(rowH[r] || 0, h);
+      rowBand[r] = Math.max(rowBand[r] || 0, bands[i]);
     });
-    var sum = rowH.reduce(function (x, y) { return x + y; }, 0) + gap * (rowH.length - 1);
-    var text = captionText();
-    var time = photos[0].sel ? keyText() : "";
-    var bandH = bandHeight(W, text, time);
+    var sum = gap * (rowH.length - 1);
+    rowH.forEach(function (h, r) { sum += h + rowBand[r]; });
     var top = logoHeight(W);
     c.width = W;
-    c.height = top + sum + bandH;
+    c.height = top + sum;
     ctx = c.getContext("2d");
     ctx.fillStyle = "#252e3b";
     ctx.fillRect(0, 0, c.width, c.height);
@@ -690,19 +714,24 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var y = top;
     list.forEach(function (p, i) {
       var r = Math.floor(i / cols), col = i % cols;
-      if (col === 0 && r > 0) y += rowH[r - 1] + gap;
+      if (col === 0 && r > 0) y += rowH[r - 1] + rowBand[r - 1] + gap;
       var alone = col === 0 && i === list.length - 1 && cols > 1;   // odd one out sits in the middle
       var x = alone ? (W - cellW) / 2 : col * (cellW + gap);
       var s = cellW / p.W;
       ctx.save();
-      ctx.translate(x, y + (rowH[r] - heights[i]) / 2);
+      ctx.translate(x, y + (rowH[r] - heights[i]));   // photo rests on its caption
       ctx.scale(s, s);
       ctx.drawImage(p.img, 0, 0, p.W, p.H);
       drawMarker(p.marker, p.W, p.H);
       drawNumber(photos.indexOf(p), photos.length, p.W, p.H);
       ctx.restore();
+      if (texts[i]) {
+        ctx.save();
+        ctx.translate(x, 0);
+        drawBand(cellW, y + rowH[r], rowBand[r], texts[i], "");
+        ctx.restore();
+      }
     });
-    drawBand(W, top + sum, bandH, text, time);
   }
 
   function drawThumbs() {
@@ -769,7 +798,6 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     if (n > 0 && m === 0) saveBtn.textContent = "저장할 사진을 선택하세요";
     else if (m < 2) saveBtn.textContent = "이미지 저장";
     else if (modeZip.checked) saveBtn.textContent = "선택한 " + m + "장 ZIP으로 저장";
-    else if (modeSplit.checked && STEP_MODE) saveBtn.textContent = "사진 " + (Math.min(resumeAt, m - 1) + 1) + "/" + m + " 저장";
     else if (modeSplit.checked) saveBtn.textContent = resumeAt > 0 && resumeAt < m
       ? "나머지 " + (m - resumeAt) + "장 이어서 저장"
       : "선택한 " + m + "장 모두 저장";
@@ -1023,11 +1051,25 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   function drawRecent() {
     recentBox.textContent = "";
     readRecent().forEach(function (s) {
+      var chip = document.createElement("span");
+      chip.className = "chip";
       var b = document.createElement("button");
       b.type = "button";
       b.textContent = s;
       b.addEventListener("click", function () { placeInput.value = s; render(); });
-      recentBox.appendChild(b);
+      var x = document.createElement("button");
+      x.type = "button";
+      x.className = "del";
+      x.textContent = "×";
+      x.setAttribute("aria-label", s + " 삭제");
+      x.addEventListener("click", function () {
+        var list = readRecent().filter(function (t) { return t !== s; });
+        try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch (e) {}
+        drawRecent();
+      });
+      chip.appendChild(b);
+      chip.appendChild(x);
+      recentBox.appendChild(chip);
     });
   }
 
@@ -1041,7 +1083,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 
   function canvasBlob(c) {
     return new Promise(function (resolve, reject) {
-      c.toBlob(function (b) { b ? resolve(b) : reject(new Error("blob")); }, "image/jpeg", 0.84);
+      c.toBlob(function (b) { b ? resolve(b) : reject(new Error("blob")); }, "image/jpeg", 0.8);
     });
   }
 
@@ -1231,8 +1273,33 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       ? "저장 폴더: " + memDir.name
       : "아직 고른 폴더가 없습니다. 저장을 누르면 한 번 묻습니다.";
   }
+  /* a small in-page sheet with a title, a message and buttons */
+  var sheet = document.getElementById("sheet");
+  function openSheet(title, msg, buttons) {
+    document.getElementById("sheetTitle").textContent = title;
+    document.getElementById("sheetMsg").textContent = msg;
+    var box = document.getElementById("sheetBtns");
+    box.textContent = "";
+    buttons.forEach(function (d) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = d.label;
+      if (d.main) b.className = "main";
+      b.addEventListener("click", function () { d.run(b); });
+      box.appendChild(b);
+    });
+    sheet.hidden = false;
+  }
+  function closeSheet() { sheet.hidden = true; }
+
   async function pickDir() {
-    var h = await window.showDirectoryPicker({ id: "dugoga", mode: "readwrite", startIn: "pictures" });
+    var h;
+    try {
+      h = await window.showDirectoryPicker({ id: "dugoga", mode: "readwrite", startIn: "pictures" });
+    } catch (e) {
+      if (!e || e.name !== "TypeError") throw e;
+      h = await window.showDirectoryPicker({ mode: "readwrite" });   // phones that reject the extra options
+    }
     memDir = h;
     dirDeclined = false;
     kv("readwrite", function (st) { return st.put(h, "dir"); }).catch(function () {});
@@ -1262,8 +1329,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var tip = document.getElementById("browserTip");
     var isSamsung = /SamsungBrowser/i.test(navigator.userAgent || "");
     tip.textContent = isSamsung
-      ? "삼성 인터넷은 저장 버튼을 누를 때마다 한 장씩 갤러리(Download 앨범)에 저장합니다. 한 번에 모두 저장하려면 \"묶음 사진\"을 쓰거나 크롬에서 여세요. "
-      : "이 브라우저는 저장 버튼을 누를 때마다 한 장씩 갤러리(Download 앨범)에 저장합니다. 한 번에 모두 저장하려면 \"묶음 사진\"을 쓰거나 최신 크롬에서 여세요. ";
+      ? "이 삼성 인터넷 버전은 사진을 한 장씩만 저장할 수 있습니다. 한 번에 저장하려면 \"묶음 사진\"을 쓰거나 크롬에서 여세요. "
+      : "이 브라우저는 사진을 한 장씩만 저장할 수 있습니다. 한 번에 저장하려면 \"묶음 사진\"을 쓰거나 최신 크롬에서 여세요. ";
     if (/^https:/.test(location.href)) {
       var a = document.createElement("a");
       a.href = "intent://" + location.host + location.pathname + "#Intent;scheme=https;package=com.android.chrome;end";
@@ -1282,11 +1349,51 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     });
   }
 
+  // first save on an Android phone: explain the one-time folder choice, then save
+  function folderIntro() {
+    openSheet(
+      "처음 한 번만 저장 폴더를 정합니다",
+      "한 번 정해 두면 저장 버튼 한 번에 사진이 모두 갤러리에 들어갑니다.\n\n다음 화면에서\n1. DCIM (또는 Pictures)을 엽니다\n2. 새 폴더 \"두고가\"를 만들어 들어갑니다\n3. \"이 폴더 사용\" → \"허용\"을 누릅니다",
+      [
+        { label: "폴더 정하기", main: true, run: function () {
+            pickDir().then(function () { closeSheet(); runSave("save"); }).catch(function (e) {
+              if (e && e.name === "AbortError") return;   // cancelled: stay on the sheet
+              document.getElementById("sheetMsg").textContent =
+                "이 폰에서는 폴더를 정할 수 없습니다 (" + ((e && e.name) || "오류") + "). 아래 버튼으로 한 장씩 저장해 주세요.";
+            });
+          } },
+        { label: "이번에는 한 장씩 저장", run: function () { dirDeclined = true; closeSheet(); runSave("save"); } }
+      ]
+    );
+  }
+
+  // no folder access: one button per photo in the middle of the screen, clear of the
+  // browser's "download finished" bar at the bottom. Each tap is its own download.
+  function stepPanel(jobs, blobs) {
+    var left = blobs.length;
+    openSheet(
+      "사진을 하나씩 눌러 저장하세요",
+      "누른 사진은 갤러리의 Download 앨범에 저장됩니다.",
+      blobs.map(function (b, k) {
+        var m = /_(\d)\.jpg$/.exec(jobs[k].name);
+        var label = (m ? m[1] : k + 1) + "번 사진 저장";
+        return { label: label, main: true, run: function (btn) {
+          anchorSave(jobs[k].name, b);
+          if (btn.className !== "done") left--;
+          btn.className = "done";
+          btn.textContent = "✓ " + label.replace(" 저장", "") + " 저장됨";
+          if (left === 0) { markSaved(); setStatus(blobs.length + "장을 모두 저장했습니다."); setTimeout(function () { closeSheet(); render(); }, 600); }
+        } };
+      }).concat([{ label: "닫기", run: function () { closeSheet(); } }])
+    );
+  }
+
   async function saveStandalone(jobs, mode) {
     var dir = null;
     if (CAN_DIR && mode !== "share" && !dirDeclined) {
+      if (!memDir) { folderIntro(); setStatus(""); return; }
       try { dir = await ensureDir(); }
-      catch (e) { dirDeclined = true; dir = null; }   // cancelled: use ordinary downloads this time
+      catch (e) { dir = null; }   // permission refused or folder gone: save one by one this time
     }
     var blobs = await blobsFrom(jobs, 0);
     var isZip = /\.zip$/.test(jobs[0].name);
@@ -1319,18 +1426,9 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
         return;
       } catch (e) { memDir = null; showDirName(); }   // folder gone or refused: fall back to downloads
     }
-    if ((STEP_MODE || (IS_ANDROID && !dir)) && blobs.length > 1) {
-      // every tap is its own download, which the browser always accepts
-      var i = Math.min(resumeAt, blobs.length - 1);
-      anchorSave(jobs[i].name, blobs[i]);
-      if (i < blobs.length - 1) {
-        resumeAt = i + 1;
-        setStatus((i + 1) + "/" + blobs.length + " 저장했습니다. 저장 버튼을 다시 눌러 주세요.");
-      } else {
-        resumeAt = 0;
-        markSaved();
-        setStatus(blobs.length + "장을 모두 저장했습니다. 갤러리의 Download 앨범에 있습니다.");
-      }
+    if (IS_ANDROID && blobs.length > 1) {
+      stepPanel(jobs, blobs);
+      setStatus("");
       return;
     }
     // ordinary downloads, one after another. From the second file on, the browser may ask
