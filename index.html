@@ -330,6 +330,11 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     </label>
   </div>
 
+  <div class="field">
+    <label class="lbl" for="carNo">차량번호 뒷 4자리 (사진, 파일 이름, 앨범에 들어갑니다)</label>
+    <input id="carNo" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" placeholder="예: 7739">
+  </div>
+
   <fieldset>
     <legend>차 키 위치 (첫 번째 사진 문구)</legend>
     <div class="seg">
@@ -461,6 +466,13 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   var modeBox = document.getElementById("modeBox");
   var photoTools = document.getElementById("photoTools");
   function chosen() { return photos.filter(function (p) { return p.sel; }); }
+  var carInput = document.getElementById("carNo");
+  function carNo() { return carInput.value.replace(/\D/g, "").slice(0, 4); }
+  carInput.addEventListener("input", function () {
+    var v = carNo();
+    if (carInput.value !== v) carInput.value = v;
+    render();
+  });
   var cameraLabel = document.getElementById("cameraLabel");
   var keyInput = document.getElementById("keyText");
   var keyInputInside = document.getElementById("keyTextInside");
@@ -618,10 +630,11 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 
   // "1/3" badge at the top-left of a photo, so a set of photos stays together
   function drawNumber(i, n, W, H) {
-    if (n < 2) return;
+    var car = carNo();
+    var label = [car, n > 1 ? (i + 1) + "/" + n : ""].filter(Boolean).join(" · ");
+    if (!label) return;
     var h = Math.min(W, H) * 0.13;
     var m = h * 0.4;
-    var label = (i + 1) + "/" + n;
     ctx.font = "600 " + Math.round(h * 0.62) + "px " + FONT;
     var w = ctx.measureText(label).width + h * 0.9;
     ctx.fillStyle = "rgba(31, 34, 38, 0.82)";
@@ -786,7 +799,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     moveBack.hidden = moveFwd.hidden = n < 2;
     modeBox.hidden = m < 2;
     saveBtn.disabled = busy || m === 0;
-    resetBtn.disabled = busy || (n === 0 && !placeInput.value);
+    resetBtn.disabled = busy || (n === 0 && !placeInput.value && !carInput.value);
     // the separate share button is only for Android phones on the web page, and not for ZIP
     shareBtn.hidden = !(typeof STANDALONE !== "undefined" && STANDALONE && IS_ANDROID && navigator.canShare) || (m > 1 && modeZip.checked);
     shareBtn.disabled = busy || m === 0;
@@ -1033,6 +1046,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     resetArmed = false;
     hideRedo();
     placeInput.value = "";
+    carInput.value = "";
     document.getElementById("keyWheel").checked = true;
     overlay.hidden = true;
     setStatus("새 차량을 시작합니다.");
@@ -1089,7 +1103,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 
   function baseName() {
     var d = photos[0].stamp;
-    return "주차위치_" + pad(d.getMonth() + 1) + pad(d.getDate()) + "_" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+    return "주차_" + (carNo() ? carNo() + "_" : "") + pad(d.getMonth() + 1) + pad(d.getDate()) + "_" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
   }
 
   /* ZIP with the photos stored as they are (JPEG is already compressed) */
@@ -1318,6 +1332,12 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     return pickDir();
   }
   async function writeToDir(dir, jobs, blobs) {
+    // with a vehicle number, each vehicle gets its own sub-folder, which the Gallery shows as its own album
+    if (carNo()) {
+      var d = photos[0].stamp;
+      try { dir = await dir.getDirectoryHandle(carNo() + "_" + pad(d.getMonth() + 1) + pad(d.getDate()), { create: true }); }
+      catch (e) {}
+    }
     for (var k = 0; k < blobs.length; k++) {
       var fh = await dir.getFileHandle(jobs[k].name, { create: true });
       var w = await fh.createWritable();
