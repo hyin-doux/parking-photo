@@ -260,6 +260,19 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 .redo-btns button { min-height: 40px; min-width: 52px; padding: 4px 10px; font-size: 15px; font-weight: 600; border-color: var(--accent); color: var(--accent); }
 #status { margin: 0; font-size: 13px; color: var(--muted); text-align: center; min-height: 19px; }
 
+/* in-page camera: shoot several photos in a row */
+.cam { position: fixed; inset: 0; z-index: 20; background: #000000; display: flex; flex-direction: column; }
+.cam video { flex: 1 1 auto; min-height: 0; width: 100%; object-fit: contain; background: #000000; }
+.cam.flash video { opacity: 0.3; }
+.cam-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; }
+.cam-top span { background: #ee8031; color: #ffffff; font-size: 17px; font-weight: 600; border-radius: 999px; padding: 4px 14px; }
+.cam-top button { min-height: 40px; padding: 4px 12px; font-size: 14px; background: rgba(36, 39, 43, 0.7); border-color: transparent; color: #ffffff; }
+.cam-bottom { flex: 0 0 auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 16px 16px 24px; background: #000000; }
+.cam-bottom #camDone { justify-self: start; min-width: 84px; background: rgba(255, 255, 255, 0.14); border-color: transparent; color: #ffffff; font-weight: 600; }
+#camShot { width: 76px; height: 76px; min-height: 0; padding: 0; border-radius: 50%; background: #ffffff; border: 5px solid rgba(255, 255, 255, 0.45); background-clip: padding-box; }
+#camShot:active { background: #ee8031; background-clip: padding-box; }
+#camShot:disabled { opacity: 0.5; }
+.cam-side { justify-self: end; color: #ffffff; font-size: 14px; }
 .overlay {
   position: fixed; inset: 0;
   background: rgba(15, 16, 18, 0.9);
@@ -418,6 +431,19 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       <span>안 받아진 사진만 다시 받기</span>
       <span class="redo-btns" id="redoBtns"></span>
     </div>
+  </div>
+</div>
+
+<div class="cam" id="cam" hidden>
+  <video id="camVideo" playsinline autoplay muted></video>
+  <div class="cam-top">
+    <span id="camCount">사진 1/4</span>
+    <button type="button" id="camNative">폰 카메라로 찍기</button>
+  </div>
+  <div class="cam-bottom">
+    <button type="button" id="camDone">완료</button>
+    <button type="button" id="camShot" aria-label="촬영"></button>
+    <span class="cam-side" id="camLast"></span>
   </div>
 </div>
 
@@ -849,10 +875,86 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     });
   }
 
+  /* In-page camera (web page only): stays open so photos can be taken one after another.
+     Inside Claude, or when the camera is refused, the phone's own camera is used instead. */
+  var camEl = document.getElementById("cam");
+  var camVideo = document.getElementById("camVideo");
+  var camShot = document.getElementById("camShot");
+  var camStream = null, camBusy = false, camBlocked = false;
+  function canCam() {
+    return !camBlocked && !(window.claude && typeof window.claude.use === "function") &&
+      !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  }
+  function camLabel() {
+    document.getElementById("camCount").textContent = "사진 " + Math.min(photos.length + 1, MAX_PHOTOS) + "/" + MAX_PHOTOS;
+    document.getElementById("camLast").textContent = photos.length ? photos.length + "장 담음" : "";
+  }
+  function closeCam() {
+    if (camStream) { camStream.getTracks().forEach(function (t) { t.stop(); }); camStream = null; }
+    camVideo.srcObject = null;
+    camEl.hidden = true;
+  }
+  function openCam() {
+    camEl.hidden = false;
+    camShot.disabled = true;
+    camLabel();
+    navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } }
+    }).then(function (stream) {
+      if (camEl.hidden) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      camStream = stream;
+      camVideo.srcObject = stream;
+      var p = camVideo.play();
+      if (p && p.catch) p.catch(function () {});
+      camShot.disabled = false;
+    }).catch(function () {
+      closeCam();
+      camBlocked = true;
+      setStatus("카메라를 바로 열 수 없습니다. 사진 촬영을 다시 누르면 폰 카메라로 찍습니다.");
+    });
+  }
+  function startCapture() {
+    if (canCam() && photos.length < MAX_PHOTOS) openCam();
+    else { try { document.getElementById("fileCamera").click(); } catch (err) {} }
+  }
+  camShot.addEventListener("click", function () {
+    if (!camStream || camBusy || !camVideo.videoWidth) return;
+    camBusy = true;
+    camShot.disabled = true;
+    var c = document.createElement("canvas");
+    c.width = camVideo.videoWidth;
+    c.height = camVideo.videoHeight;
+    c.getContext("2d").drawImage(camVideo, 0, 0, c.width, c.height);
+    camEl.className = "cam flash";
+    setTimeout(function () { camEl.className = "cam"; }, 120);
+    c.toBlob(function (blob) {
+      var done = function () {
+        camBusy = false;
+        camShot.disabled = false;
+        camLabel();
+        if (photos.length >= MAX_PHOTOS) closeCam();   // all four taken: back to the page
+      };
+      if (!blob) { done(); return; }
+      addFiles([blob], false).then(done, done);
+    }, "image/jpeg", 0.92);
+  });
+  document.getElementById("camDone").addEventListener("click", closeCam);
+  document.getElementById("camNative").addEventListener("click", function () {
+    closeCam();
+    camBlocked = true;   // keep using the phone's own camera for the rest of this visit
+    try { document.getElementById("fileCamera").click(); } catch (err) {}
+  });
+  document.addEventListener("visibilitychange", function () { if (document.hidden && !camEl.hidden) closeCam(); });
+  // the "take photo" button: in-page camera when possible, otherwise the file input behind it
+  document.querySelector('label[for="fileCamera"]').addEventListener("click", function (e) {
+    if (canCam() && photos.length < MAX_PHOTOS) { e.preventDefault(); openCam(); }
+  });
+
   function addFiles(fileList, fromCamera) {
     var files = Array.prototype.slice.call(fileList || [], 0, MAX_PHOTOS);
-    if (!files.length) return;
-    Promise.all(files.map(readPhoto)).then(function (list) {
+    if (!files.length) return Promise.resolve();
+    return Promise.all(files.map(readPhoto)).then(function (list) {
       var failed = 0, skipped = 0;
       list.forEach(function (p) {
         if (!p) { failed++; return; }
@@ -910,7 +1012,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var i = Number(b.getAttribute("data-slot"));
     if (!photos[i]) {
       // empty slot: open the camera straight from this tap
-      try { document.getElementById("fileCamera").click(); } catch (err) {}
+      startCapture();
       return;
     }
     cur = i;
