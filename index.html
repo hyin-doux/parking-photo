@@ -415,6 +415,10 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
         <input id="showLogo" type="checkbox" checked>
         두고가 로고 넣기
       </label>
+      <div class="field">
+        <label class="lbl" for="markText">화살표 위 글자 (비우면 화살표만 표시)</label>
+        <input id="markText" type="text" autocomplete="off" maxlength="12" value="고객님 차량">
+      </div>
       <div class="field" id="dirBox" hidden>
         <button type="button" id="pickDir">갤럭시 저장 폴더 고르기</button>
         <p class="note" id="dirNote">아직 고른 폴더가 없습니다. 저장을 누르면 한 번 묻습니다.</p>
@@ -503,6 +507,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   var modeBox = document.getElementById("modeBox");
   var photoTools = document.getElementById("photoTools");
   function chosen() { return photos.filter(function (p) { return p.sel; }); }
+  var markInput = document.getElementById("markText");
   var carInput = document.getElementById("carNo");
   function carNo() { return carInput.value.replace(/\D/g, "").slice(0, 4); }
   carInput.addEventListener("input", function () {
@@ -650,7 +655,11 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     ctx.lineWidth = lw; ctx.strokeStyle = RED; ctx.stroke();
     // arrow above the circle when there is room, otherwise below
     var L = r * 1.5, hl = r * 0.62, hw = r * 0.78, sw = r * 0.24;
-    var dir = (y - r - L - lw * 2.4 > 0) ? 1 : -1;
+    // label on the tail of the arrow; its size follows the photo, not the circle, so it stays readable
+    var label = markInput.value.trim();
+    var fs = Math.round(Math.min(W, H) * 0.042);
+    var bh = label ? Math.round(fs * 1.7) : 0;
+    var dir = (y - r - L - lw * 2.4 - bh > 0) ? 1 : -1;
     var tipY = y - dir * (r + lw * 1.6);
     ctx.beginPath();
     ctx.moveTo(x, tipY);
@@ -663,6 +672,20 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     ctx.closePath();
     ctx.lineWidth = lw * 0.8; ctx.strokeStyle = "#ffffff"; ctx.stroke();
     ctx.fillStyle = RED; ctx.fill();
+    if (label) {
+      ctx.font = "700 " + fs + "px " + FONT;
+      var bw = Math.round(ctx.measureText(label).width + fs * 1.3);
+      var tailY = tipY - dir * L;                       // where the arrow's tail ends
+      var by = dir > 0 ? tailY - bh + 2 : tailY - 2;    // overlap a little so label and arrow read as one
+      var bx = Math.max(6, Math.min(W - bw - 6, x - bw / 2));
+      roundRect(bx, by, bw, bh, bh / 2);
+      ctx.lineWidth = lw * 0.8; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+      ctx.fillStyle = RED; ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, bx + bw / 2, by + bh * 0.54);
+    }
   }
 
   // "1/3" badge at the top-left of a photo, so a set of photos stays together
@@ -1210,11 +1233,11 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   });
   placeInput.addEventListener("input", render);
   showLogo.addEventListener("change", render);
-  // edited key phrases stay on this phone
-  [[keyInput, "parkmark.key.wheel"], [keyInputInside, "parkmark.key.inside"]].forEach(function (pair) {
+  // edited phrases stay on this phone (the arrow label may also be saved empty)
+  [[keyInput, "parkmark.key.wheel"], [keyInputInside, "parkmark.key.inside"], [markInput, "parkmark.mark"]].forEach(function (pair) {
     try {
       var v = localStorage.getItem(pair[1]);
-      if (typeof v === "string" && v.trim()) pair[0].value = v.slice(0, 40);
+      if (typeof v === "string" && (v.trim() || pair[0] === markInput)) pair[0].value = v.slice(0, 40);
     } catch (e) {}
     pair[0].addEventListener("input", function () {
       try { localStorage.setItem(pair[1], pair[0].value); } catch (e) {}
