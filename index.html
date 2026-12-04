@@ -272,7 +272,11 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 #camShot { width: 76px; height: 76px; min-height: 0; padding: 0; border-radius: 50%; background: #ffffff; border: 5px solid rgba(255, 255, 255, 0.45); background-clip: padding-box; }
 #camShot:active { background: #ee8031; background-clip: padding-box; }
 #camShot:disabled { opacity: 0.5; }
-.cam-side { justify-self: end; color: #ffffff; font-size: 14px; }
+.cam-tools { display: inline-flex; gap: 8px; }
+.cam-top .cam-tools { background: none; padding: 0; }
+#camTorch[aria-pressed="true"] { background: #ee8031; }
+.cam-bottom .cam-side { justify-self: end; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 0; padding: 4px; background: none; border: 0; color: #ffffff; font-size: 13px; font-weight: 600; }
+.cam-side canvas { width: 60px; height: 60px; border-radius: 10px; border: 2px solid #ffffff; }
 .overlay {
   position: fixed; inset: 0;
   background: rgba(15, 16, 18, 0.9);
@@ -300,6 +304,11 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   <h1>주차 위치 표시</h1>
 
   <p class="tip" id="browserTip" hidden></p>
+
+  <div class="field">
+    <label class="lbl" for="carNo">차량번호 뒷 4자리 (사진, 파일 이름, 앨범에 들어갑니다)</label>
+    <input id="carNo" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" placeholder="예: 7739">
+  </div>
 
   <div class="stage">
     <canvas id="canvas" width="1200" height="1152" aria-label="주차 사진. 차를 탭하면 표시됩니다."></canvas>
@@ -342,11 +351,6 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       앨범에서 선택
       <input id="fileAlbum" type="file" accept="image/*" multiple>
     </label>
-  </div>
-
-  <div class="field">
-    <label class="lbl" for="carNo">차량번호 뒷 4자리 (사진, 파일 이름, 앨범에 들어갑니다)</label>
-    <input id="carNo" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" placeholder="예: 7739">
   </div>
 
   <fieldset>
@@ -439,12 +443,18 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   <video id="camVideo" playsinline autoplay muted></video>
   <div class="cam-top">
     <span id="camCount">사진 1/4</span>
-    <button type="button" id="camNative">폰 카메라로 찍기</button>
+    <span class="cam-tools">
+      <button type="button" id="camTorch" aria-pressed="false" hidden>플래시 켜기</button>
+      <button type="button" id="camNative">폰 카메라</button>
+    </span>
   </div>
   <div class="cam-bottom">
     <button type="button" id="camDone">완료</button>
     <button type="button" id="camShot" aria-label="촬영"></button>
-    <span class="cam-side" id="camLast"></span>
+    <button type="button" class="cam-side" id="camRedo" hidden>
+      <canvas id="camThumb" width="120" height="120"></canvas>
+      <span>다시 찍기</span>
+    </button>
   </div>
 </div>
 
@@ -470,7 +480,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   var MAX_SIDE = 1280;          // small files for texting; captions and numbers are drawn at this size, so they stay crisp
   var MERGED_W = 900;           // width of one photo inside the bundle image
   var MAX_PHOTOS = 4;
-  var SIZE = { s: 0.045, m: 0.075, l: 0.11 };
+  var SIZE = { s: 0.022, m: 0.032, l: 0.045 };
   var FONT = '"IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
   var RECENT_KEY = "parkmark.recent";
   var LOGO_BG = "#ee8031";
@@ -934,17 +944,46 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     return !camBlocked && !(window.claude && typeof window.claude.use === "function") &&
       !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   }
+  var camReplace = null;        // index of the photo being retaken, or null when adding photos
+  var camShots = 0;             // photos added since the camera was opened (these can be retaken on the spot)
+  var camTorch = document.getElementById("camTorch");
+  var camRedo = document.getElementById("camRedo");
   function camLabel() {
-    document.getElementById("camCount").textContent = "사진 " + Math.min(photos.length + 1, MAX_PHOTOS) + "/" + MAX_PHOTOS;
-    document.getElementById("camLast").textContent = camTilt ? "가로 촬영" : (photos.length ? photos.length + "장 담음" : "");
+    var txt = camReplace !== null
+      ? "사진 " + (camReplace + 1) + " 다시 찍기"
+      : "사진 " + Math.min(photos.length + 1, MAX_PHOTOS) + "/" + MAX_PHOTOS;
+    document.getElementById("camCount").textContent = txt + (camTilt ? " · 가로" : "");
+    // preview of the photo just taken, with a retake button
+    var last = camReplace === null && camShots > 0 ? photos[photos.length - 1] : null;
+    camRedo.hidden = !last;
+    if (last) {
+      var t = document.getElementById("camThumb").getContext("2d");
+      var k = Math.max(120 / last.W, 120 / last.H);
+      t.clearRect(0, 0, 120, 120);
+      t.drawImage(last.img, (120 - last.W * k) / 2, (120 - last.H * k) / 2, last.W * k, last.H * k);
+    }
+  }
+  function setTorch(on) {
+    var track = camStream && camStream.getVideoTracks()[0];
+    if (!track) return;
+    track.applyConstraints({ advanced: [{ torch: on }] }).then(function () {
+      camTorch.setAttribute("aria-pressed", on ? "true" : "false");
+      camTorch.textContent = on ? "플래시 끄기" : "플래시 켜기";
+    }).catch(function () { camTorch.hidden = true; });
   }
   function closeCam() {
     if (camStream) { camStream.getTracks().forEach(function (t) { t.stop(); }); camStream = null; }
     camVideo.srcObject = null;
     camEl.hidden = true;
+    camReplace = null;
+    camTorch.hidden = true;
+    camTorch.setAttribute("aria-pressed", "false");
+    camTorch.textContent = "플래시 켜기";
   }
-  function openCam() {
+  function openCam(replaceIndex) {
     startTilt();
+    camReplace = typeof replaceIndex === "number" ? replaceIndex : null;
+    camShots = 0;
     camEl.hidden = false;
     camShot.disabled = true;
     camLabel();
@@ -958,14 +997,20 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       var p = camVideo.play();
       if (p && p.catch) p.catch(function () {});
       camShot.disabled = false;
+      // the light can be switched on only where the phone's browser offers it
+      var track = stream.getVideoTracks()[0];
+      var caps = track && track.getCapabilities ? track.getCapabilities() : {};
+      camTorch.hidden = !caps.torch;
     }).catch(function () {
       closeCam();
       camBlocked = true;
       setStatus("카메라를 바로 열 수 없습니다. 사진 촬영을 다시 누르면 폰 카메라로 찍습니다.");
     });
   }
+  // add photos while there is room; once full, retake the photo on screen
+  function camTarget() { return photos.length < MAX_PHOTOS ? null : cur; }
   function startCapture() {
-    if (canCam() && photos.length < MAX_PHOTOS) openCam();
+    if (canCam()) openCam(camTarget());
     else { try { document.getElementById("fileCamera").click(); } catch (err) {} }
   }
   camShot.addEventListener("click", function () {
@@ -988,8 +1033,41 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
         if (photos.length >= MAX_PHOTOS) closeCam();   // all four taken: back to the page
       };
       if (!blob) { done(); return; }
-      addFiles([blob], false).then(done, done);
+      if (camReplace !== null) {
+        // retake: swap this one photo and go straight back
+        var idx = camReplace;
+        readPhoto(blob).then(function (p) {
+          if (p && photos[idx]) {
+            p.sel = photos[idx].sel;
+            URL.revokeObjectURL(photos[idx].url);
+            photos[idx] = p;
+            cur = idx;
+            resumeAt = 0;
+            saved = false;
+            setHint();
+            render();
+          }
+          camBusy = false;
+          closeCam();
+        });
+        return;
+      }
+      addFiles([blob], false).then(function () { camShots++; done(); }, done);
     }, "image/jpeg", 0.92);
+  });
+  // "retake" under the preview: drop the photo just taken and stay in the camera
+  camRedo.addEventListener("click", function () {
+    if (camBusy || camShots < 1 || !photos.length) return;
+    var p = photos.pop();
+    URL.revokeObjectURL(p.url);
+    camShots--;
+    cur = Math.max(0, photos.length - 1);
+    setHint();
+    render();
+    camLabel();
+  });
+  camTorch.addEventListener("click", function () {
+    setTorch(camTorch.getAttribute("aria-pressed") !== "true");
   });
   document.getElementById("camDone").addEventListener("click", closeCam);
   document.getElementById("camNative").addEventListener("click", function () {
@@ -1000,7 +1078,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   document.addEventListener("visibilitychange", function () { if (document.hidden && !camEl.hidden) closeCam(); });
   // the "take photo" button: in-page camera when possible, otherwise the file input behind it
   document.querySelector('label[for="fileCamera"]').addEventListener("click", function (e) {
-    if (canCam() && photos.length < MAX_PHOTOS) { e.preventDefault(); openCam(); }
+    if (canCam()) { e.preventDefault(); openCam(camTarget()); }
   });
 
   function addFiles(fileList, fromCamera) {
