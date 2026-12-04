@@ -328,6 +328,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   <div class="tools" id="photoTools" hidden>
     <button type="button" id="moveBack" disabled>◀ 앞으로</button>
     <button type="button" id="moveFwd" disabled>뒤로 ▶</button>
+    <button type="button" id="rotatePhoto" disabled>↻ 돌리기</button>
     <button type="button" id="clearMark" disabled>표시 지우기</button>
     <button type="button" id="removePhoto" disabled>이 사진 빼기</button>
   </div>
@@ -820,6 +821,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     photoTools.hidden = n === 0;
     clearMark.disabled = !(p && p.marker);
     removePhoto.disabled = !p;
+    document.getElementById("rotatePhoto").disabled = !p;
     moveBack.disabled = !p || cur === 0;
     moveFwd.disabled = !p || cur >= n - 1;
     moveBack.hidden = moveFwd.hidden = n < 2;
@@ -881,13 +883,60 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   var camVideo = document.getElementById("camVideo");
   var camShot = document.getElementById("camShot");
   var camStream = null, camBusy = false, camBlocked = false;
+
+  // quarter turn of a picture: dir 1 = clockwise, -1 = counter-clockwise
+  function quarterTurn(src, w, h, dir) {
+    var c = document.createElement("canvas");
+    c.width = h;
+    c.height = w;
+    var x = c.getContext("2d");
+    if (dir > 0) { x.translate(h, 0); x.rotate(Math.PI / 2); }
+    else { x.translate(0, w); x.rotate(-Math.PI / 2); }
+    x.drawImage(src, 0, 0, w, h);
+    return c;
+  }
+  document.getElementById("rotatePhoto").addEventListener("click", function () {
+    var p = photos[cur];
+    if (!p) return;
+    p.img = quarterTurn(p.img, p.W, p.H, 1);
+    var t = p.W; p.W = p.H; p.H = t;
+    p.marker = null;            // the marked spot no longer matches the turned picture
+    resumeAt = 0;
+    setHint();
+    render();
+  });
+
+  /* Which way is the phone held? With rotation lock on, the camera picture stays upright-portrait
+     even when the phone is turned sideways, so the tilt sensor decides whether to turn the shot. */
+  var camTilt = 0;              // 0 upright, -1 top of phone to the left, 1 top of phone to the right
+  var tiltOn = false;
+  var IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+  function onMotion(e) {
+    var g = e.accelerationIncludingGravity;
+    if (!g || g.x === null || g.y === null) return;
+    var gx = IS_IOS ? -g.x : g.x, gy = IS_IOS ? -g.y : g.y;   // iOS reports the opposite sign
+    var next = camTilt;
+    if (Math.abs(gx) > Math.abs(gy) * 1.4 && Math.abs(gx) > 4) next = gx > 0 ? -1 : 1;
+    else if (Math.abs(gy) > Math.abs(gx) * 1.4) next = 0;
+    if (next !== camTilt) { camTilt = next; camLabel(); }
+  }
+  function startTilt() {
+    if (tiltOn || typeof window.DeviceMotionEvent === "undefined") return;
+    var listen = function () { tiltOn = true; window.addEventListener("devicemotion", onMotion); };
+    if (typeof DeviceMotionEvent.requestPermission === "function") {
+      // iPhone asks once; must be called from the tap that opens the camera
+      DeviceMotionEvent.requestPermission().then(function (r) { if (r === "granted") listen(); }).catch(function () {});
+    } else {
+      listen();
+    }
+  }
   function canCam() {
     return !camBlocked && !(window.claude && typeof window.claude.use === "function") &&
       !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   }
   function camLabel() {
     document.getElementById("camCount").textContent = "사진 " + Math.min(photos.length + 1, MAX_PHOTOS) + "/" + MAX_PHOTOS;
-    document.getElementById("camLast").textContent = photos.length ? photos.length + "장 담음" : "";
+    document.getElementById("camLast").textContent = camTilt ? "가로 촬영" : (photos.length ? photos.length + "장 담음" : "");
   }
   function closeCam() {
     if (camStream) { camStream.getTracks().forEach(function (t) { t.stop(); }); camStream = null; }
@@ -895,6 +944,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     camEl.hidden = true;
   }
   function openCam() {
+    startTilt();
     camEl.hidden = false;
     camShot.disabled = true;
     camLabel();
@@ -926,6 +976,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     c.width = camVideo.videoWidth;
     c.height = camVideo.videoHeight;
     c.getContext("2d").drawImage(camVideo, 0, 0, c.width, c.height);
+    // phone held sideways while the picture came in upright: turn the shot so it reads landscape
+    if (camTilt && c.height > c.width) c = quarterTurn(c, c.width, c.height, camTilt < 0 ? -1 : 1);
     camEl.className = "cam flash";
     setTimeout(function () { camEl.className = "cam"; }, 120);
     c.toBlob(function (blob) {
