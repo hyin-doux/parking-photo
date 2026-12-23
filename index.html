@@ -601,17 +601,33 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     return best || [text];
   }
   // large caption text; a long phrase takes a second line, and only then shrinks
+  var bandReserve = 0;          // width kept free at the right of a caption (for the large key badge)
   function captionLayout(W, text, time) {
     var parts = [text, time].filter(Boolean);
     if (!parts.length) return { lines: [], fs: 0, bandH: 0 };
-    var maxW = W - W * 0.045 * 2;
+    var maxW = W - W * 0.045 * 2 - bandReserve;
     var fs = Math.round(W * (parts.length > 1 ? 0.058 : 0.07));
     var lines;
     for (;;) {
       lines = [];
-      parts.forEach(function (t) { lines = lines.concat(wrapTwo(t, fs, maxW)); });
+      if (bandReserve) {
+        // narrow column beside the large badge: wrap word by word, up to three lines, to keep the letters big
+        measureCtx.font = "700 " + fs + "px " + FONT;
+        parts.forEach(function (t) {
+          var cur = "";
+          t.split(" ").forEach(function (w) {
+            var next = cur ? cur + " " + w : w;
+            if (cur && measureCtx.measureText(next).width > maxW) { lines.push(cur); cur = w; }
+            else cur = next;
+          });
+          if (cur) lines.push(cur);
+        });
+      } else {
+        parts.forEach(function (t) { lines = lines.concat(wrapTwo(t, fs, maxW)); });
+      }
       measureCtx.font = "700 " + fs + "px " + FONT;
-      var fits = lines.every(function (l) { return measureCtx.measureText(l).width <= maxW; });
+      var fits = lines.every(function (l) { return measureCtx.measureText(l).width <= maxW; }) &&
+        (!bandReserve || lines.length <= 3);
       if (fits || fs <= 14) break;
       fs -= 2;
     }
@@ -824,9 +840,14 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     return photos.length > 1 && keyBadge.checked && !keyInside.checked && !!keyText();
   }
   // bottom-right corner of a photo W x H, dipping a little into the caption below it
-  function drawKeyBadgeAt(W, H) {
-    var R = Math.min(W, H) * 0.14;
-    drawKeyBadge(W - R - W * 0.03, H - R * 0.86, R);
+  function keyBadgeRadius(W, H, big) { return Math.min(W, H) * (big ? 0.2 : 0.14); }
+  // caption width to keep free under the large badge
+  function keyBadgeReserve(W, H) { return Math.round(keyBadgeRadius(W, H, true) * 2 - W * 0.005); }
+  function keyBadgeBandMin(W, H) { return Math.round(keyBadgeRadius(W, H, true) * 0.62 + W * 0.03); }
+  function drawKeyBadgeAt(W, H, big) {
+    var R = keyBadgeRadius(W, H, big);
+    // the large one sits well into the caption; the small one only touches it
+    drawKeyBadge(W - R - W * 0.025, H - R * (big ? 0.38 : 0.86), R);
   }
 
   // slim orange strip that repeats where the key is, so it is seen on whichever photo the customer opens
@@ -855,8 +876,9 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     ctx.font = "700 " + lay.fs + "px " + FONT;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
+    var slack = Math.max(0, (bandH - lay.bandH) / 2);
     lay.lines.forEach(function (line, i) {
-      ctx.fillText(line, W * 0.045, y0 + lay.fs * 0.5 + lay.fs * 1.3 * (i + 0.5));
+      ctx.fillText(line, W * 0.045, y0 + slack + lay.fs * 0.5 + lay.fs * 1.3 * (i + 0.5));
     });
   }
 
@@ -877,7 +899,10 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var warn = isKeyPhoto && !!keyText();
     var text = warn ? keyText() : captionText();
     var time = "";
+    var bigBadge = isKeyPhoto && !bare && keyBadgeOn();
+    bandReserve = bigBadge ? keyBadgeReserve(W, H) : 0;
     var bandH = bare ? 0 : bandHeight(W, text, time);
+    if (bigBadge && bandH) bandH = Math.max(bandH, keyBadgeBandMin(W, H));
     var top = bare ? 0 : logoHeight(W);
     // every other photo of a set repeats the key notice under its caption
     var stripH = (!bare && p && photos.length > 1 && !isKeyPhoto && keyText() && keyEvery.checked) ? keyStripHeight(W) : 0;
@@ -893,9 +918,10 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     if (p) drawNumber(photos.indexOf(p), photos.length, W, H);
     ctx.restore();
     drawBand(W, top + H, bandH, text, time, warn);
+    bandReserve = 0;
     if (stripH) drawKeyStrip(W, top + H + bandH, stripH, keyText());
     // after the caption, so the badge sits over the edge of the band
-    if (p && !bare && keyBadgeOn()) { ctx.save(); ctx.translate(0, top); drawKeyBadgeAt(W, H); ctx.restore(); }
+    if (p && !bare && keyBadgeOn()) { ctx.save(); ctx.translate(0, top); drawKeyBadgeAt(W, H, bigBadge); ctx.restore(); }
     return top;
   }
 
@@ -912,7 +938,14 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       return i === list.length - 1 ? place : "";
     });
     var heights = list.map(function (p) { return Math.round(p.H * cellW / p.W); });
-    var bands = texts.map(function (t) { return bandHeight(cellW, t, ""); });
+    var bigAt = list.map(function (p) { return p === photos[0] && keyBadgeOn(); });
+    var bands = texts.map(function (t, i) {
+      bandReserve = bigAt[i] ? keyBadgeReserve(cellW, heights[i]) : 0;
+      var h = bandHeight(cellW, t, "");
+      if (bigAt[i] && h) h = Math.max(h, keyBadgeBandMin(cellW, heights[i]));
+      bandReserve = 0;
+      return h;
+    });
     var rowH = [], rowBand = [];
     heights.forEach(function (h, i) {
       var r = Math.floor(i / cols);
@@ -945,13 +978,15 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       if (texts[i]) {
         ctx.save();
         ctx.translate(x, 0);
+        bandReserve = bigAt[i] ? keyBadgeReserve(cellW, heights[i]) : 0;
         drawBand(cellW, y + rowH[r], rowBand[r], texts[i], "", p === photos[0] && photos.length > 1 && !!key);
+        bandReserve = 0;
         ctx.restore();
       }
       if (keyBadgeOn()) {
         ctx.save();
         ctx.translate(x, y + (rowH[r] - heights[i]));
-        drawKeyBadgeAt(cellW, heights[i]);
+        drawKeyBadgeAt(cellW, heights[i], bigAt[i]);
         ctx.restore();
       }
     });
