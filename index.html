@@ -412,6 +412,10 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
           <label><input type="radio" name="size" id="sizeL" value="l"><span>크게</span></label>
         </div>
       </fieldset>
+      <label class="check" for="keyBadge">
+        <input id="keyBadge" type="checkbox" checked>
+        바퀴 위 열쇠 그림 넣기 ("바퀴에"일 때)
+      </label>
       <label class="check" for="keyEvery">
         <input id="keyEvery" type="checkbox" checked>
         모든 사진에 차 키 안내 넣기
@@ -512,6 +516,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   var modeBox = document.getElementById("modeBox");
   var photoTools = document.getElementById("photoTools");
   function chosen() { return photos.filter(function (p) { return p.sel; }); }
+  var keyBadge = document.getElementById("keyBadge");
+  keyBadge.addEventListener("change", function () { render(); });
   var keyEvery = document.getElementById("keyEvery");
   keyEvery.addEventListener("change", function () { render(); });
   // the text that goes with the photos: the key notice comes first, because the text is read before the photos
@@ -768,6 +774,61 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     fillTextMid(label, m + w / 2, m + h / 2);
   }
 
+  // Round badge: a wheel with the key lying on top of the tyre. Says "key is on the wheel" without words.
+  // Drawn in a 78-unit design space and scaled to radius R.
+  function drawKeyBadge(cx, cy, R) {
+    var k = R / 78, i;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(k, k);
+    ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(0, 0, 78, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff"; ctx.fill();
+    ctx.save();
+    ctx.beginPath(); ctx.arc(0, 0, 75, 0, Math.PI * 2); ctx.clip();
+    // tyre with tread marks
+    ctx.beginPath(); ctx.arc(0, 58, 66, 0, Math.PI * 2); ctx.fillStyle = "#1c232d"; ctx.fill();
+    ctx.save();
+    ctx.setLineDash([5, 7]); ctx.lineCap = "butt";
+    ctx.beginPath(); ctx.arc(0, 58, 62, 0, Math.PI * 2); ctx.lineWidth = 7; ctx.strokeStyle = "#4a5565"; ctx.stroke();
+    ctx.restore();
+    // five-spoke rim
+    ctx.beginPath(); ctx.arc(0, 58, 43, 0, Math.PI * 2); ctx.fillStyle = "#39434f"; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 58, 40, 0, Math.PI * 2); ctx.lineWidth = 6; ctx.strokeStyle = "#d9dde2"; ctx.stroke();
+    ctx.lineWidth = 10;
+    for (i = 0; i < 5; i++) {
+      var a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+      ctx.beginPath(); ctx.moveTo(0, 58); ctx.lineTo(Math.cos(a) * 39, 58 + Math.sin(a) * 39); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(0, 58, 13, 0, Math.PI * 2); ctx.fillStyle = "#d9dde2"; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 58, 5, 0, Math.PI * 2); ctx.fillStyle = "#39434f"; ctx.fill();
+    ctx.restore();
+    // badge outline on top of the clipped wheel
+    ctx.beginPath(); ctx.arc(0, 0, 78, 0, Math.PI * 2);
+    ctx.lineWidth = 6; ctx.strokeStyle = "#252e3b"; ctx.stroke();
+    // the key, in brand orange, resting on the top of the tyre
+    ctx.strokeStyle = "#ee8031"; ctx.fillStyle = "#ee8031";
+    ctx.beginPath(); ctx.arc(-26, -24, 12, 0, Math.PI * 2); ctx.lineWidth = 7; ctx.stroke();
+    ctx.fillRect(-15, -27.5, 50, 7);
+    ctx.fillRect(14, -21, 7, 8);
+    ctx.fillRect(26, -21, 7, 10);
+    // three short rays that draw the eye
+    ctx.lineWidth = 5;
+    [[-2, -50, -2, -64], [-30, -48, -40, -59], [26, -48, 36, -59]].forEach(function (l) {
+      ctx.beginPath(); ctx.moveTo(l[0], l[1]); ctx.lineTo(l[2], l[3]); ctx.stroke();
+    });
+    ctx.restore();
+  }
+  // shown on every photo of a set while the key is on the wheel (not for "in the car")
+  function keyBadgeOn() {
+    return photos.length > 1 && keyBadge.checked && !keyInside.checked && !!keyText();
+  }
+  // bottom-right corner of a photo W x H, dipping a little into the caption below it
+  function drawKeyBadgeAt(W, H) {
+    var R = Math.min(W, H) * 0.14;
+    drawKeyBadge(W - R - W * 0.03, H - R * 0.86, R);
+  }
+
   // slim orange strip that repeats where the key is, so it is seen on whichever photo the customer opens
   function keyStripHeight(W) { return Math.round(W * 0.085); }
   function drawKeyStrip(W, y0, h, text) {
@@ -833,6 +894,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     ctx.restore();
     drawBand(W, top + H, bandH, text, time, warn);
     if (stripH) drawKeyStrip(W, top + H + bandH, stripH, keyText());
+    // after the caption, so the badge sits over the edge of the band
+    if (p && !bare && keyBadgeOn()) { ctx.save(); ctx.translate(0, top); drawKeyBadgeAt(W, H); ctx.restore(); }
     return top;
   }
 
@@ -883,6 +946,12 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
         ctx.save();
         ctx.translate(x, 0);
         drawBand(cellW, y + rowH[r], rowBand[r], texts[i], "", p === photos[0] && photos.length > 1 && !!key);
+        ctx.restore();
+      }
+      if (keyBadgeOn()) {
+        ctx.save();
+        ctx.translate(x, y + (rowH[r] - heights[i]));
+        drawKeyBadgeAt(cellW, heights[i]);
         ctx.restore();
       }
     });
