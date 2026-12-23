@@ -840,7 +840,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     return photos.length > 1 && keyBadge.checked && !keyInside.checked && !!keyText();
   }
   // bottom-right corner of a photo W x H, dipping a little into the caption below it
-  function keyBadgeRadius(W, H, big) { return Math.min(W, H) * (big ? 0.2 : 0.14); }
+  // large: 40% of the photo's width across (as marked by the owner), but never taller than 64% of the photo
+  function keyBadgeRadius(W, H, big) { return big ? Math.min(W * 0.2, H * 0.32) : Math.min(W, H) * 0.14; }
   // caption width to keep free under the large badge
   function keyBadgeReserve(W, H) { return Math.round(keyBadgeRadius(W, H, true) * 2 - W * 0.005); }
   function keyBadgeBandMin(W, H) { return Math.round(keyBadgeRadius(W, H, true) * 0.62 + W * 0.03); }
