@@ -262,7 +262,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 
 /* in-page camera: shoot several photos in a row */
 .cam { position: fixed; inset: 0; z-index: 20; background: #000000; display: flex; flex-direction: column; }
-.cam video { flex: 1 1 auto; min-height: 0; width: 100%; object-fit: contain; background: #000000; }
+.cam video { cursor: pointer; flex: 1 1 auto; min-height: 0; width: 100%; object-fit: contain; background: #000000; }
 .cam.flash video { opacity: 0.3; }
 .cam-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; }
 .cam-top span { background: #ee8031; color: #ffffff; font-size: 17px; font-weight: 600; border-radius: 999px; padding: 4px 14px; }
@@ -361,6 +361,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     </div>
     <input id="keyText" type="text" autocomplete="off" maxlength="40" aria-label="바퀴에 문구 (고칠 수 있습니다)" value="차량 키는 운전석 뒷바퀴에 놓아두었습니다.">
     <input id="keyTextInside" type="text" autocomplete="off" maxlength="40" aria-label="차안에 문구 (고칠 수 있습니다)" value="차량 키는 차량 안에 두었습니다." hidden>
+    <button type="button" id="copyMsg">안내 문자 문구 복사</button>
   </fieldset>
 
   <div class="field">
@@ -411,6 +412,10 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
           <label><input type="radio" name="size" id="sizeL" value="l"><span>크게</span></label>
         </div>
       </fieldset>
+      <label class="check" for="keyEvery">
+        <input id="keyEvery" type="checkbox" checked>
+        모든 사진에 차 키 안내 넣기
+      </label>
       <label class="check" for="showLogo">
         <input id="showLogo" type="checkbox" checked>
         두고가 로고 넣기
@@ -507,6 +512,29 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   var modeBox = document.getElementById("modeBox");
   var photoTools = document.getElementById("photoTools");
   function chosen() { return photos.filter(function (p) { return p.sel; }); }
+  var keyEvery = document.getElementById("keyEvery");
+  keyEvery.addEventListener("change", function () { render(); });
+  // the text that goes with the photos: the key notice comes first, because the text is read before the photos
+  function messageText() {
+    var key = keyText(), place = placeInput.value.trim(), car = carNo();
+    var lines = ["[두고가 주차대행]" + (car ? " " + car : "")];
+    if (key) lines.push("※ 출발 전 꼭 확인해 주세요: " + key);
+    if (place) lines.push("주차 위치: " + place);
+    lines.push("사진을 함께 보내드립니다.");
+    return lines.join("\n");
+  }
+  document.getElementById("copyMsg").addEventListener("click", function () {
+    var t = messageText();
+    var ok = function () { setStatus("안내 문구를 복사했습니다. 문자 입력 칸에 붙여넣으세요."); };
+    var manual = function () {
+      // clipboard refused: show the text so it can be copied by hand
+      openSheet("안내 문자 문구", t, [{ label: "닫기", run: function () { closeSheet(); } }]);
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, manual);
+      else manual();
+    } catch (e) { manual(); }
+  });
   var markInput = document.getElementById("markText");
   var carInput = document.getElementById("carNo");
   function carNo() { return carInput.value.replace(/\D/g, "").slice(0, 4); }
@@ -740,14 +768,29 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     fillTextMid(label, m + w / 2, m + h / 2);
   }
 
-  function drawBand(W, y0, bandH, text, time) {
+  // slim orange strip that repeats where the key is, so it is seen on whichever photo the customer opens
+  function keyStripHeight(W) { return Math.round(W * 0.085); }
+  function drawKeyStrip(W, y0, h, text) {
+    ctx.fillStyle = "#ee8031";
+    ctx.fillRect(0, y0, W, h);
+    var label = "※ " + text;   // kept short so the letters stay large
+    var fs = Math.round(h * 0.5), maxW = W - W * 0.045 * 2;
+    ctx.font = "700 " + fs + "px " + FONT;
+    while (fs > 12 && ctx.measureText(label).width > maxW) { fs -= 1; ctx.font = "700 " + fs + "px " + FONT; }
+    ctx.fillStyle = "#1c232d";
+    ctx.textAlign = "left";
+    fillTextMid(label, W * 0.045, y0 + h / 2);
+  }
+
+  // warn = the key photo's caption: brand orange with dark text, so it reads as a notice, not a label
+  function drawBand(W, y0, bandH, text, time, warn) {
     if (!bandH) return;
     var lay = captionLayout(W, text, time);
-    ctx.fillStyle = "#252e3b";
+    ctx.fillStyle = warn ? "#ee8031" : "#252e3b";
     ctx.fillRect(0, y0, W, bandH);
-    ctx.fillStyle = "#ee8031";
+    ctx.fillStyle = warn ? "#1c232d" : "#ee8031";
     ctx.fillRect(0, y0, Math.max(6, W * 0.012), bandH);
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = warn ? "#1c232d" : "#ffffff";
     ctx.font = "700 " + lay.fs + "px " + FONT;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
@@ -770,12 +813,15 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var W = p ? p.W : 1200, H = p ? p.H : 900;
     // photo 1 is the key photo: it carries the key phrase instead of the location
     var isKeyPhoto = !!p && photos.length > 1 && photos.indexOf(p) === 0;
-    var text = (isKeyPhoto && keyText()) ? keyText() : captionText();
+    var warn = isKeyPhoto && !!keyText();
+    var text = warn ? keyText() : captionText();
     var time = "";
     var bandH = bare ? 0 : bandHeight(W, text, time);
     var top = bare ? 0 : logoHeight(W);
+    // every other photo of a set repeats the key notice under its caption
+    var stripH = (!bare && p && photos.length > 1 && !isKeyPhoto && keyText() && keyEvery.checked) ? keyStripHeight(W) : 0;
     c.width = W;
-    c.height = top + H + bandH;
+    c.height = top + H + bandH + stripH;
     ctx = c.getContext("2d");
     drawLogo(W, top);
     ctx.save();
@@ -785,7 +831,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     drawMarker(p ? p.marker : { x: 610, y: 600 }, W, H);
     if (p) drawNumber(photos.indexOf(p), photos.length, W, H);
     ctx.restore();
-    drawBand(W, top + H, bandH, text, time);
+    drawBand(W, top + H, bandH, text, time, warn);
+    if (stripH) drawKeyStrip(W, top + H + bandH, stripH, keyText());
     return top;
   }
 
@@ -835,7 +882,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       if (texts[i]) {
         ctx.save();
         ctx.translate(x, 0);
-        drawBand(cellW, y + rowH[r], rowBand[r], texts[i], "");
+        drawBand(cellW, y + rowH[r], rowBand[r], texts[i], "", p === photos[0] && photos.length > 1 && !!key);
         ctx.restore();
       }
     });
@@ -1070,9 +1117,11 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     if (canCam()) openCam(camTarget());
     else { try { document.getElementById("fileCamera").click(); } catch (err) {} }
   }
-  camShot.addEventListener("click", function () {
+  function shoot() {
     if (!camStream || camBusy || !camVideo.videoWidth) return;
     camBusy = true;
+    // a short buzz confirms the shot without looking at the screen (Android; iPhones do not allow it)
+    try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
     camShot.disabled = true;
     var c = document.createElement("canvas");
     c.width = camVideo.videoWidth;
@@ -1111,7 +1160,10 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       }
       addFiles([blob], false).then(function () { camShots++; done(); }, done);
     }, "image/jpeg", 0.92);
-  });
+  }
+  camShot.addEventListener("click", shoot);
+  // the whole camera picture is a shutter too, so there is no need to look for the round button
+  camVideo.addEventListener("click", shoot);
   // "retake" under the preview: drop the photo just taken and stay in the camera
   camRedo.addEventListener("click", function () {
     if (camBusy || camShots < 1 || !photos.length) return;
@@ -1384,10 +1436,42 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     ? window.claude.use("downloads").catch(function () { return null; })
     : Promise.resolve(null);
 
-  function canvasBlob(c) {
+  /* Text messages (MMS) carry at most 1 MB in total and pictures up to 1280 x 960, on all three
+     Korean carriers. Anything larger is re-compressed by the phone or fails to send. So every
+     picture is fitted inside that frame here, and squeezed until it is under its share of the budget. */
+  var MMS_TOTAL = 800 * 1000;   // whole message, leaving room below the 1 MB limit
+  var MMS_LONG = 1280, MMS_SHORT = 960;
+  function jpegBlob(c, q) {
     return new Promise(function (resolve, reject) {
-      c.toBlob(function (b) { b ? resolve(b) : reject(new Error("blob")); }, "image/jpeg", 0.8);
+      c.toBlob(function (b) { b ? resolve(b) : reject(new Error("blob")); }, "image/jpeg", q);
     });
+  }
+  function shrink(c, k) {
+    var d = document.createElement("canvas");
+    d.width = Math.max(1, Math.round(c.width * k));
+    d.height = Math.max(1, Math.round(c.height * k));
+    var x = d.getContext("2d");
+    x.imageSmoothingEnabled = true;
+    x.imageSmoothingQuality = "high";
+    x.drawImage(c, 0, 0, d.width, d.height);
+    return d;
+  }
+  async function canvasBlob(c, maxBytes) {
+    maxBytes = maxBytes || 250 * 1000;
+    var tall = c.height >= c.width;
+    var fit = Math.min(1, (tall ? MMS_SHORT : MMS_LONG) / c.width, (tall ? MMS_LONG : MMS_SHORT) / c.height);
+    if (fit < 1) c = shrink(c, fit);
+    var blob = null;
+    for (var round = 0; round < 5; round++) {
+      // lower the quality first; only if that is not enough, make the picture a little smaller
+      var qs = [0.82, 0.74, 0.66, 0.58, 0.5];
+      for (var i = 0; i < qs.length; i++) {
+        blob = await jpegBlob(c, qs[i]);
+        if (blob.size <= maxBytes) return blob;
+      }
+      c = shrink(c, 0.85);
+    }
+    return blob;
   }
 
   function baseName() {
@@ -1456,7 +1540,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
           for (var i = 0; i < list.length; i++) {
             var c = document.createElement("canvas");
             drawSingle(c, list[i]);
-            entries.push({ name: base + "_" + (photos.indexOf(list[i]) + 1) + ".jpg", blob: await canvasBlob(c) });
+            entries.push({ name: base + "_" + (photos.indexOf(list[i]) + 1) + ".jpg", blob: await canvasBlob(c, Math.floor(MMS_TOTAL / list.length)) });
           }
           return makeZip(entries);
         }
@@ -1466,7 +1550,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       return list.map(function (p) {
         return {
           name: base + "_" + (photos.indexOf(p) + 1) + ".jpg",
-          blob: function () { var c = document.createElement("canvas"); drawSingle(c, p); return canvasBlob(c); }
+          blob: function () { var c = document.createElement("canvas"); drawSingle(c, p); return canvasBlob(c, Math.floor(MMS_TOTAL / n)); }
         };
       });
     }
@@ -1475,7 +1559,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       blob: function () {
         var c = document.createElement("canvas");
         if (n > 1) drawMerged(c, list); else drawSingle(c, list[0]);
-        return canvasBlob(c);
+        return canvasBlob(c, n > 1 ? MMS_TOTAL : 300 * 1000);
       }
     }];
   }
@@ -1697,6 +1781,12 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     );
   }
 
+  function sizeNote(blobs) {
+    var total = 0;
+    blobs.forEach(function (b) { total += b.size; });
+    return "(합계 " + Math.round(total / 1000) + "KB)";
+  }
+
   async function saveStandalone(jobs, mode) {
     var dir = null;
     if (CAN_DIR && mode !== "share" && !dirDeclined) {
@@ -1716,9 +1806,11 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     }
     if (files) {
       try {
-        await navigator.share({ files: files });
+        var payload = { files: files, text: messageText() };
+        try { if (!navigator.canShare(payload)) payload = { files: files }; } catch (e2) { payload = { files: files }; }
+        await navigator.share(payload);
         markSaved();
-        setStatus("공유 창으로 넘겼습니다.");
+        setStatus("공유 창으로 넘겼습니다. " + sizeNote(blobs));
       } catch (err) {
         if (err && err.name === "AbortError") { setStatus("공유를 취소했습니다."); return; }
         // the phone wants a fresh tap for the share sheet: offer it on the overlay
@@ -1731,7 +1823,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       try {
         await writeToDir(dir, jobs, blobs);
         markSaved();
-        setStatus((blobs.length > 1 ? blobs.length + "장을 " : "") + "\"" + dir.name + "\" 폴더에 저장했습니다.");
+        setStatus((blobs.length > 1 ? blobs.length + "장을 " : "") + "\"" + dir.name + "\" 폴더에 저장했습니다. " + sizeNote(blobs));
         return;
       } catch (e) { memDir = null; showDirName(); }   // folder gone or refused: fall back to downloads
     }
