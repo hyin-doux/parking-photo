@@ -1299,9 +1299,18 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     mapItem = { isMap: true, img: c, W: c.width, H: c.height, sel: true, marker: null, stamp: (photos[0] ? photos[0].stamp : new Date()) };
   }
   // pictures that go out: the map first (when a zone is chosen), then the chosen photos
-  function outList() { return (mapItem ? [mapItem] : []).concat(chosen()); }
+  /* Sending order differs from shooting order. The customer needs: find the car, then the key, then the proof.
+     Shot as 1 key, 2 close-up, 3 location, 4 pillar; sent as location, pillar, key, close-up (the map goes before all). */
+  function sendNo(p) {
+    var i = photos.indexOf(p), n = photos.length;
+    if (n < 3) return i + 1;
+    return i >= 2 ? i - 1 : n - 1 + i;
+  }
+  function outList() {
+    return (mapItem ? [mapItem] : []).concat(chosen().sort(function (a, b) { return sendNo(a) - sendNo(b); }));
+  }
   // file-name number: 0 for the map, 1.. for photos
-  function outNo(p) { return p.isMap ? 0 : photos.indexOf(p) + 1; }
+  function outNo(p) { return p.isMap ? 0 : sendNo(p); }
 
   // one photo (or the example scene when p is null) with logo, marker and caption
   function drawSingle(c, p, bare) {
@@ -1332,7 +1341,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     if (p) ctx.drawImage(p.img, 0, 0, W, H);
     else drawExampleScene(W, H);
     drawMarker(p ? p.marker : { x: 610, y: 600 }, W, H);
-    if (p) drawNumber(photos.indexOf(p), photos.length, W, H);
+    if (p) drawNumber(sendNo(p) - 1, photos.length, W, H);
     ctx.restore();
     if (keyLay) drawKeyBand(W, top + H, bandH, keyLay);
     else drawBand(W, top + H, bandH, text, time, warn);
@@ -1350,9 +1359,12 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var cellW = MERGED_W, gap = 12, cols = list.length > 1 ? 2 : 1;
     var W = cols * cellW + (cols - 1) * gap;
     var key = keyText(), place = captionText();
+    // the location phrase goes under the last photo that shows the place (the latest one shot)
+    var placeAt = null;
+    list.forEach(function (p) { if (!p.isMap && (!placeAt || photos.indexOf(p) > photos.indexOf(placeAt))) placeAt = p; });
     var texts = list.map(function (p, i) {
       if (p === photos[0] && photos.length > 1 && key) return key;
-      return (i === list.length - 1 && !p.isMap) ? place : "";
+      return p === placeAt ? place : "";
     });
     var heights = list.map(function (p) { return Math.round(p.H * cellW / p.W); });
     var bigAt = list.map(function (p) { return p === photos[0] && keyBadgeOn(); });
@@ -1385,7 +1397,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       ctx.scale(s, s);
       ctx.drawImage(p.img, 0, 0, p.W, p.H);
       drawMarker(p.marker, p.W, p.H);
-      if (!p.isMap) drawNumber(photos.indexOf(p), photos.length, p.W, p.H);
+      if (!p.isMap) drawNumber(sendNo(p) - 1, photos.length, p.W, p.H);
       ctx.restore();
       if (texts[i]) {
         ctx.save();
