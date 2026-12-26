@@ -205,6 +205,11 @@ input[type="text"]::placeholder { color: var(--muted); font-weight: 400; opacity
 
 .keys { display: grid; gap: 8px; }
 .keys.words { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.keys.zones { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.keys.zones button { font-size: 16px; min-height: 44px; }
+.keys.zones button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+#mapMore { display: flex; flex-direction: column; margin-top: 8px; }
+#mapPreview { display: block; width: 70%; max-width: 260px; height: auto; margin: 12px auto 0; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
 .keys.digits { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .keys button { min-height: 50px; padding: 6px 2px; font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .keys.words button { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-size: 18px; }
@@ -352,6 +357,32 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       <input id="fileAlbum" type="file" accept="image/*" multiple>
     </label>
   </div>
+
+  <fieldset id="mapBox">
+    <legend>약도 넣기</legend>
+    <label class="check" style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:14px">
+      <input type="checkbox" id="mapAuto" checked> 위치 문구에 맞춰 자동 선택 (예: H5 우측, 서편 134 좌측)
+    </label>
+    <div class="seg" style="margin-bottom:8px">
+      <label><input type="radio" name="mapPlace" id="placeT1" value="t1h" checked><span>1터미널 H구역</span></label>
+      <label><input type="radio" name="mapPlace" id="placeT2" value="t2w"><span>2터미널 서편 1층</span></label>
+    </div>
+    <div class="keys zones" id="zoneKeys"></div>
+    <div id="mapMore" hidden>
+      <div class="seg">
+        <label><input type="radio" name="mapSide" id="mapLeft" value="left"><span>통로 왼쪽</span></label>
+        <label><input type="radio" name="mapSide" id="mapRight" value="right" checked><span>통로 오른쪽</span></label>
+      </div>
+      <div class="seg" style="margin-top:8px">
+        <label><input type="radio" name="mapSeg" id="mapFront" value="front"><span>앞쪽</span></label>
+        <label><input type="radio" name="mapSeg" id="mapMid" value="mid" checked><span>중간 앞</span></label>
+        <label><input type="radio" name="mapSeg" id="mapMid2" value="mid2"><span>중간 뒤</span></label>
+        <label><input type="radio" name="mapSeg" id="mapBack" value="back"><span>안쪽</span></label>
+      </div>
+      <p style="margin:8px 0 0;font-size:13px;opacity:.75">약도에서 차량이 있는 자리를 직접 눌러도 됩니다.</p>
+      <canvas id="mapPreview" width="960" height="1600" aria-label="약도 미리보기"></canvas>
+    </div>
+  </fieldset>
 
   <fieldset>
     <legend>차 키 위치 (첫 번째 사진 문구)</legend>
@@ -516,6 +547,51 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   var modeBox = document.getElementById("modeBox");
   var photoTools = document.getElementById("photoTools");
   function chosen() { return photos.filter(function (p) { return p.sel; }); }
+  Array.prototype.forEach.call(document.querySelectorAll('input[name="mapPlace"]'), function (el) {
+    el.addEventListener("change", function () {
+      if (!el.checked) return;
+      mapPlace = el.value;
+      mapZone = 0;              // aisles differ between car parks, so choose again
+      resumeAt = 0;
+      fillZoneKeys();
+      render();
+    });
+  });
+  document.getElementById("zoneKeys").addEventListener("click", function (e) {
+    var z = e.target && e.target.getAttribute && e.target.getAttribute("data-zone");
+    if (z === null || z === undefined) return;
+    mapZone = Number(z);
+    mapFromText = false;
+    resumeAt = 0;
+    saved = false;
+    render();
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('input[name="mapSide"], input[name="mapSeg"]'), function (el) {
+    el.addEventListener("change", function () { resumeAt = 0; render(); });
+  });
+  (function () {
+    var auto = document.getElementById("mapAuto");
+    try { if (localStorage.getItem("parkmark.mapauto") === "0") auto.checked = false; } catch (e) {}
+    auto.addEventListener("change", function () {
+      try { localStorage.setItem("parkmark.mapauto", auto.checked ? "1" : "0"); } catch (e) {}
+      lastPlaceText = "";       // read the phrase again
+      if (!auto.checked && mapFromText) { mapZone = 0; mapFromText = false; }
+      render();
+    });
+  })();
+  document.getElementById("mapPreview").addEventListener("click", function (e) {
+    if (!mapItem || !mapGeo) return;
+    var cv = e.currentTarget, r = cv.getBoundingClientRect();
+    var x = (e.clientX - r.left) * (cv.width / r.width) / mapGeo.s;
+    var y = ((e.clientY - r.top) * (cv.height / r.height) - mapGeo.oy) / mapGeo.s;
+    var c2 = x >= mapGeo.ax ? 1 : 0, ct = mapGeo.ct[c2], cb = mapGeo.cb[c2];
+    if (y < ct - 12 || y > cb + 12) return;                     // outside the rows: ignore
+    var q = Math.max(0, Math.min(3, Math.floor((cb - y) / ((cb - ct) / 4))));
+    document.getElementById(c2 ? "mapRight" : "mapLeft").checked = true;
+    document.getElementById(["mapFront", "mapMid", "mapMid2", "mapBack"][q]).checked = true;
+    resumeAt = 0; saved = false;
+    render();
+  });
   var keyBadge = document.getElementById("keyBadge");
   keyBadge.addEventListener("change", function () { render(); });
   var keyEvery = document.getElementById("keyEvery");
@@ -941,8 +1017,300 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     ctx.drawImage(logoImg, Math.round(W * 0.04), Math.round((top - lh) / 2), Math.round(lh * LOGO_RATIO), lh);
   }
 
+  /* ---------- route map card: Terminal 1, zone H, seen from exit 12 ----------
+     Drawn "heads up": the customer stands at exit 12 at the bottom and looks up the page.
+     H1 is at the far left, H7 at the far right; the sky-blue lift building stands at the
+     front between H3 and H4; planters run between the zones; about 20 cars per row.
+     The exact space is not numbered on site, so a quarter of the row is marked, not one space. */
+  /* Each place is one car park seen from the exit the customer uses ("heads up").
+     t1h: Terminal 1, ground level, zone H, from exit 12. Row ends were measured on an aerial photo:
+          the far edge runs diagonally, so rows shorten from H1 to H7; the covered walkway and the
+          sky-blue lift building cut the near end of H3 and of H4's left column.
+     t2w: Terminal 2, level 1 west, from exit 3. Pillar numbers 131..139, left to right; one number
+          is one aisle with that pillar on both sides. Row lengths and the spot where the crossing
+          arrives are not confirmed yet, so its steps name the pillar number instead of counting aisles. */
+  var MAPS = {
+    t1h: {
+      line: "1터미널 단기주차장 · 지상 · 12번 출구 앞", terminal: "1터미널", exit: "12번 출구",
+      names: ["H1", "H2", "H3", "H4", "H5", "H6", "H7"],
+      x0: 15, pitch: 42, colW: 11, rdx: 27, adx: 19, zw: 38,
+      tops: [[40, 54], [54, 71], [71, 89], [89, 103], [103, 121], [121, 135], [135, 143]],
+      bots: [[190, 190], [190, 190], [165, 165], [165, 190], [190, 190], [190, 190], [190, 190]],
+      planter: true, lift: [127, 167, 32, 34], lanes: true, labelsBelow: false, cx: 116, laneY: 212,
+      steps: function (z, name) {
+        var nth = ["", "첫", "두", "세", "네"];
+        return ["12번 출구 앞 횡단보도를 건넙니다",
+          z === 3 ? "정면 통로 H3으로 들어갑니다 (오른쪽에 하늘색 승강기 건물)"
+            : z >= 4 ? "하늘색 승강기 건물을 지나 오른쪽, " + nth[z - 3] + " 번째 통로 " + name
+            : "횡단보도를 건너 왼쪽, " + nth[3 - z] + " 번째 통로 " + name];
+      }
+    },
+    t2w: {
+      line: "2터미널 단기주차장 · 1층 서편 · 3번 출구 앞", terminal: "2터미널", exit: "3번 출구",
+      names: ["131", "132", "133", "134", "135", "136", "137", "138", "139"],
+      x0: 12, pitch: 33, colW: 9, rdx: 21, adx: 15, zw: 30,
+      tops: null, bots: null,
+      planter: false, lift: null, lanes: false, labelsBelow: false, pillars: true, cx: 192, laneY: 213,   // the crossing arrives at pillar 136 (site photos)
+      steps: function (z, name) {
+        // the crossing arrives at pillar 136 (site photos); the customer checks the number painted on the pillars
+        // confirmed by site photos: the crossing leads straight into aisle 136
+        var dir = z === 6 ? "횡단보도 정면 통로" : (z < 6 ? "정면 136에서 왼쪽으로 " + (6 - z) + "줄" : "정면 136에서 오른쪽으로 " + (z - 6) + "줄");
+        return ["3번 출구 횡단보도 → '서편주차장' 안내판 아래로", "기둥 번호 " + name + " 통로 · " + dir];
+      }
+    }
+  };
+  var mapPlace = "t1h";
+  function mapCfg() { return MAPS[mapPlace]; }
+  function fillZoneKeys() {
+    var box = document.getElementById("zoneKeys");
+    box.textContent = "";
+    ["없음"].concat(mapCfg().names).forEach(function (name, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = name;
+      b.setAttribute("data-zone", String(i));
+      b.setAttribute("aria-pressed", i === mapZone ? "true" : "false");
+      box.appendChild(b);
+    });
+  }
+  var mapZone = 0;              // 0 = no map, 1.. = the aisle, counted from the left
+  var mapCanvas = document.createElement("canvas");
+  var mapGeo = null;            // where the chosen aisle sits on the card, for taps on the preview
+  var mapItem = null;           // stands in as an extra first picture when a zone is chosen
+  function mapSide() { return document.getElementById("mapLeft").checked ? "left" : "right"; }
+  function mapSeg() {
+    return document.getElementById("mapFront").checked ? "front" : (document.getElementById("mapBack").checked ? "back"
+      : (document.getElementById("mapMid2").checked ? "mid2" : "mid"));
+  }
+  function buildMap() {
+    if (!mapZone) { mapItem = null; return; }
+    var W = 960, s = W / 320;
+    var cfg = mapCfg();
+    var side = mapSide(), seg = mapSeg();
+    var sideKo = side === "left" ? "왼쪽" : "오른쪽";
+    var segKo = seg === "front" ? "앞쪽" : (seg === "back" ? "안쪽" : (seg === "mid2" ? "중간 뒤" : "중간 앞"));
+    var key = keyText();
+    var top = logoHeight(W);
+    var addrH = 186, mapH = Math.round(356 * s), stepsH = 214;
+    var keyH = key ? keyStripHeight(W) + 14 : 0;
+    var c = mapCanvas;
+    c.width = W;
+    c.height = top + addrH + mapH + stepsH + keyH;
+    ctx = c.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    drawLogo(W, top);
+
+    // address block: the zone is the largest thing on the card
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#5b6470";
+    ctx.font = "500 30px " + FONT;
+    fillTextMid(cfg.line, 40, top + 44);
+    ctx.fillStyle = "#252e3b";
+    ctx.font = "700 112px " + FONT;
+    var zone = cfg.names[mapZone - 1];
+    fillTextMid(zone, 40, top + 122);
+    var zw = ctx.measureText(zone).width;
+    ctx.font = "500 44px " + FONT;
+    fillTextMid("통로 " + sideKo + " · " + segKo, 40 + zw + 26, top + 134);
+    if (carNo()) {
+      ctx.font = "700 40px " + FONT;
+      var cw = ctx.measureText(carNo()).width + 44;
+      ctx.fillStyle = "#252e3b";
+      roundRect(W - 40 - cw, top + 20, cw, 62, 31); ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      fillTextMid(carNo(), W - 40 - cw / 2, top + 51);
+    }
+
+    // ----- the plan, in 320-unit design space -----
+    ctx.save();
+    ctx.translate(0, top + addrH);
+    ctx.scale(s, s);
+    ctx.fillStyle = "#eef0f2";
+    ctx.fillRect(0, 0, 320, 356);
+    var i, x0, selected, N = cfg.names.length;
+    var topOf = function (zi, c2) { return cfg.tops ? cfg.tops[zi][c2] : 40; };
+    var botOf = function (zi, c2) { return cfg.bots ? cfg.bots[zi][c2] : 190; };
+    var CX = cfg.cx;
+    for (i = 0; i < N; i++) {
+      x0 = cfg.x0 + i * cfg.pitch;
+      selected = i + 1 === mapZone;
+      [0, 1].forEach(function (c2) {
+        var cx2 = x0 + (c2 ? cfg.rdx : 0), t = topOf(i, c2), h = botOf(i, c2) - t;
+        ctx.fillStyle = selected ? "#ffffff" : "#dfe3e7";
+        ctx.fillRect(cx2, t, cfg.colW, h);
+        if (selected) {
+          ctx.strokeStyle = "#252e3b"; ctx.lineWidth = 1;
+          ctx.strokeRect(cx2, t, cfg.colW, h);
+          ctx.lineWidth = 0.5;
+          for (var ly = t + 7.5; ly < t + h - 1; ly += 7.5) {
+            ctx.beginPath(); ctx.moveTo(cx2, ly); ctx.lineTo(cx2 + cfg.colW, ly); ctx.stroke();
+          }
+        }
+        // numbered pillar at the mouth of the aisle, one on each side
+        if (cfg.pillars) {
+          ctx.fillStyle = "#3bb5aa";
+          ctx.fillRect(cx2 + (cfg.colW - 5) / 2, botOf(i, c2) + 2, 5, 5);
+          if (selected) {
+            for (var py = t + 22.5; py < t + h - 8; py += 30) ctx.fillRect(c2 ? cx2 - 2 : cx2 + cfg.colW - 3, py - 2.5, 5, 5);
+          }
+        }
+      });
+      // planter with trees between this zone and the next (the two rows there stand back to back)
+      if (cfg.planter && i < N - 1) {
+        var pt = topOf(i, 1), pb = Math.min(botOf(i, 1), botOf(i + 1, 0));
+        ctx.fillStyle = "#8fbf7a"; ctx.fillRect(x0 + cfg.zw, pt, cfg.pitch - cfg.zw, pb - pt);
+      }
+      ctx.textAlign = "center";
+      var labY = cfg.labelsBelow ? botOf(i, 0) + 15 : topOf(i, 0) - 13;
+      if (selected) {
+        var pw = cfg.labelsBelow ? 28 : 32, ph = cfg.labelsBelow ? 15 : 20;
+        ctx.fillStyle = "#252e3b"; roundRect(x0 + cfg.adx - pw / 2, labY - ph / 2, pw, ph, 4); ctx.fill();
+        ctx.fillStyle = "#ffffff"; ctx.font = "700 " + (cfg.labelsBelow ? 11 : 13) + "px " + FONT;
+        fillTextMid(cfg.names[i], x0 + cfg.adx, labY);
+      } else {
+        ctx.fillStyle = "#8a929c"; ctx.font = "500 " + (cfg.labelsBelow ? 9 : 11) + "px " + FONT;
+        fillTextMid(cfg.names[i], x0 + cfg.adx, labY + (cfg.labelsBelow ? 0 : 2));
+      }
+      // the same number again at the mouth of the aisle, as on site (the chosen one is drawn later, over the route)
+      if (!cfg.labelsBelow && !selected) {
+        ctx.fillStyle = "#8a929c"; ctx.font = "500 8.5px " + FONT;
+        fillTextMid(cfg.names[i], x0 + cfg.adx, 204);   // one line for all aisles, just below the longest rows
+      }
+    }
+    // lift building: the landmark right beside the crossing
+    if (cfg.lift) {
+      ctx.fillStyle = "#76c3ef"; roundRect(cfg.lift[0], cfg.lift[1], cfg.lift[2], cfg.lift[3], 4); ctx.fill();
+      ctx.fillStyle = "#0c447c"; ctx.font = "700 9px " + FONT; ctx.textAlign = "center";
+      fillTextMid("승강기", cfg.lift[0] + cfg.lift[2] / 2, cfg.lift[1] + cfg.lift[3] / 2);
+    }
+    // road with a real zebra crossing; at Terminal 1 a yellow line splits it into two lanes
+    ctx.fillStyle = "#6b7480"; ctx.fillRect(0, 226, 320, 60);
+    ctx.fillStyle = "#ffffff";
+    if (cfg.lanes) {
+      [230, 237, 244, 251, 259, 266, 273, 280].forEach(function (y, n) { ctx.fillRect(CX - 26, y, 52, n === 3 ? 3 : 4); });
+      ctx.fillStyle = "#f2c230"; ctx.fillRect(0, 255, 320, 2);
+      ctx.fillStyle = "#e6e9ed"; ctx.font = "500 11px " + FONT; ctx.textAlign = "right";
+      fillTextMid("주차장 진입로", 310, 241);
+      fillTextMid("버스 차로", 310, 271);
+    } else {
+      [230, 237, 244, 251, 258, 265, 272, 279].forEach(function (y) { ctx.fillRect(CX - 26, y, 52, 4); });
+    }
+    ctx.fillStyle = "#d9dde2"; ctx.fillRect(0, 286, 320, 38);
+    ctx.fillStyle = "#252e3b"; ctx.fillRect(0, 324, 320, 32);
+    ctx.fillStyle = "#ffffff"; ctx.font = "500 12px " + FONT; ctx.textAlign = "left";
+    fillTextMid(cfg.terminal, 14, 340);
+    ctx.fillStyle = "#ee8031"; ctx.fillRect(CX - 39, 324, 78, 32);
+    ctx.fillStyle = "#ffffff"; ctx.font = "700 13px " + FONT; ctx.textAlign = "center";
+    fillTextMid(cfg.exit, CX, 340);
+
+    // the quarter of the row where the car is (each row is split by its own length)
+    var zi = mapZone - 1;
+    x0 = cfg.x0 + zi * cfg.pitch;
+    var right = side === "right";
+    var bx = x0 + (right ? cfg.rdx : 0);
+    var ct = topOf(zi, right ? 1 : 0), cb = botOf(zi, right ? 1 : 0), third = (cb - ct) / 3;
+    var quarter = (cb - ct) / 4;
+    // four equal parts, counted from the entrance: front, mid, mid2, back
+    var by0 = seg === "back" ? ct : (seg === "mid2" ? ct + quarter : (seg === "mid" ? ct + quarter * 2 : cb - quarter)), by1 = by0 + quarter;
+    mapGeo = { oy: top + addrH, s: s, ax: x0 + cfg.adx, ct: [topOf(zi, 0), topOf(zi, 1)], cb: [botOf(zi, 0), botOf(zi, 1)] };
+    var bcy = (by0 + by1) / 2;
+    ctx.fillStyle = "#ee8031"; ctx.fillRect(bx, by0, cfg.colW, by1 - by0);
+    ctx.strokeStyle = "#e0262d"; ctx.lineWidth = 2.5;
+    roundRect(bx - 4, by0 - 4, cfg.colW + 8, by1 - by0 + 8, 5); ctx.stroke();
+    // walking route: crossing, along the front, up the aisle
+    var ax = x0 + cfg.adx, LY = cfg.laneY;
+    var sx = Math.abs(ax - CX) < 6 ? ax : CX;      // aisle straight ahead of the crossing
+    ctx.save();
+    ctx.setLineDash([6, 4]); ctx.lineJoin = "round"; ctx.lineWidth = 3; ctx.strokeStyle = "#e0262d";
+    ctx.beginPath();
+    ctx.moveTo(sx, 284); ctx.lineTo(sx, LY); ctx.lineTo(ax, LY); ctx.lineTo(ax, bcy); ctx.lineTo(ax + (right ? 5 : -5), bcy);
+    ctx.stroke();
+    ctx.restore();
+    // "your car" label: right of the zone if it fits and does not cover the lift; else left; else above
+    var lw2 = 76, ly2 = bcy - 11;
+    var hitsLift = function (x, y) {
+      return !!cfg.lift && x < cfg.lift[0] + cfg.lift[2] + 3 && x + lw2 > cfg.lift[0] - 3 && y < cfg.lift[1] + cfg.lift[3] + 3 && y + 22 > cfg.lift[1] - 3;
+    };
+    var lx = x0 + cfg.zw + 10;
+    if (lx + lw2 > 316 || hitsLift(lx, ly2)) lx = x0 - 10 - lw2;
+    if (lx < 4 || hitsLift(lx, ly2)) {
+      lx = Math.max(4, Math.min(316 - lw2, bx + cfg.colW / 2 - lw2 / 2));
+      ly2 = by0 - 32;
+    }
+    ctx.fillStyle = "#252e3b"; roundRect(lx, ly2, lw2, 22, 5); ctx.fill();
+    ctx.fillStyle = "#ffffff"; ctx.font = "700 12px " + FONT; ctx.textAlign = "center";
+    fillTextMid("고객님 차량", lx + lw2 / 2, ly2 + 11);
+    // numbered points that match the steps below
+    // number of the chosen aisle at its mouth, on top of the route line
+    var mouthY = 204;
+    ctx.fillStyle = "#252e3b"; roundRect(ax - 13, mouthY - 7, 26, 14, 3.5); ctx.fill();
+    ctx.fillStyle = "#ffffff"; ctx.font = "700 10px " + FONT; ctx.textAlign = "center";
+    fillTextMid(zone, ax, mouthY);
+    var dots = [[sx, 256]];
+    dots.push([ax, Math.min((LY + bcy) / 2 + 6, mouthY - 22)]);
+    dots.forEach(function (d, n) {
+      ctx.fillStyle = "#252e3b"; ctx.beginPath(); ctx.arc(d[0], d[1], 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff"; ctx.font = "700 11px " + FONT; ctx.textAlign = "center";
+      fillTextMid(String(n + 1), d[0], d[1]);
+    });
+    // where the customer stands, and which way they face
+    ctx.fillStyle = "#e0262d";
+    ctx.beginPath(); ctx.moveTo(sx, 288); ctx.lineTo(sx - 8, 302); ctx.lineTo(sx + 8, 302); ctx.closePath(); ctx.fill();
+    ctx.font = "700 11px " + FONT; ctx.textAlign = "center";
+    fillTextMid("지금 서 계신 곳", sx, 313);
+    // a small traveller with a suitcase, to the right of the arrow
+    (function (px, py) {
+      ctx.fillStyle = "#252e3b"; ctx.strokeStyle = "#252e3b"; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.beginPath(); ctx.arc(px, py + 2.6, 2.6, 0, Math.PI * 2); ctx.fill();            // head
+      roundRect(px - 3.2, py + 6, 6.4, 7.4, 2.2); ctx.fill();                             // body
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(px - 1.5, py + 13); ctx.lineTo(px - 1.7, py + 17.4);    // legs
+      ctx.moveTo(px + 1.5, py + 13); ctx.lineTo(px + 1.7, py + 17.4); ctx.stroke();
+      ctx.lineWidth = 1.1;                                                                // suitcase with handle
+      ctx.beginPath(); ctx.moveTo(px + 4, py + 8.5); ctx.lineTo(px + 7.6, py + 8.5); ctx.lineTo(px + 7.6, py + 11); ctx.stroke();
+      roundRect(px + 5.4, py + 11, 5.2, 6.6, 1.2); ctx.fill();
+    })(sx + 18, 286.6);
+    ctx.restore();
+
+    // steps in walking order
+    var where = seg === "front" ? "입구 가까이에" : (seg === "back" ? "안쪽 끝 부근에" : (seg === "mid2" ? "중간보다 조금 안쪽에" : "중간보다 조금 앞에"));
+    // two steps: the crossing, then the aisle together with where the car is in it (two lines under one number)
+    var st = cfg.steps(mapZone, zone);
+    var steps = [[st[0]], [st[1], "통로 " + sideKo + ", " + where + " 차량이 있습니다"]];
+    var sy = top + addrH + mapH + 50, row = 0;
+    ctx.textAlign = "left";
+    steps.forEach(function (lines, n) {
+      ctx.fillStyle = "#252e3b";
+      ctx.beginPath(); ctx.arc(58, sy + row * 54, 20, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff"; ctx.font = "700 24px " + FONT; ctx.textAlign = "center";
+      fillTextMid(String(n + 1), 58, sy + row * 54);
+      ctx.textAlign = "left"; ctx.fillStyle = "#252e3b";
+      lines.forEach(function (t) {
+        var fs = 36;
+        ctx.font = "500 " + fs + "px " + FONT;
+        while (fs > 22 && ctx.measureText(t).width > W - 40 - 96) { fs -= 1; ctx.font = "500 " + fs + "px " + FONT; }
+        fillTextMid(t, 96, sy + row * 54);
+        row += 1;
+      });
+    });
+    if (keyH) drawKeyStrip(W, c.height - keyStripHeight(W), keyStripHeight(W), key);
+    mapItem = { isMap: true, img: c, W: c.width, H: c.height, sel: true, marker: null, stamp: (photos[0] ? photos[0].stamp : new Date()) };
+  }
+  // pictures that go out: the map first (when a zone is chosen), then the chosen photos
+  function outList() { return (mapItem ? [mapItem] : []).concat(chosen()); }
+  // file-name number: 0 for the map, 1.. for photos
+  function outNo(p) { return p.isMap ? 0 : photos.indexOf(p) + 1; }
+
   // one photo (or the example scene when p is null) with logo, marker and caption
   function drawSingle(c, p, bare) {
+    if (p && p.isMap) {
+      c.width = p.W; c.height = p.H;
+      ctx = c.getContext("2d");
+      ctx.drawImage(p.img, 0, 0);
+      return 0;
+    }
     var W = p ? p.W : 1200, H = p ? p.H : 900;
     // photo 1 is the key photo: it carries the key phrase instead of the location
     var isKeyPhoto = !!p && photos.length > 1 && photos.indexOf(p) === 0;
@@ -984,7 +1352,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var key = keyText(), place = captionText();
     var texts = list.map(function (p, i) {
       if (p === photos[0] && photos.length > 1 && key) return key;
-      return i === list.length - 1 ? place : "";
+      return (i === list.length - 1 && !p.isMap) ? place : "";
     });
     var heights = list.map(function (p) { return Math.round(p.H * cellW / p.W); });
     var bigAt = list.map(function (p) { return p === photos[0] && keyBadgeOn(); });
@@ -1017,7 +1385,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       ctx.scale(s, s);
       ctx.drawImage(p.img, 0, 0, p.W, p.H);
       drawMarker(p.marker, p.W, p.H);
-      drawNumber(photos.indexOf(p), photos.length, p.W, p.H);
+      if (!p.isMap) drawNumber(photos.indexOf(p), photos.length, p.W, p.H);
       ctx.restore();
       if (texts[i]) {
         ctx.save();
@@ -1026,7 +1394,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
         else drawBand(cellW, y + rowH[r], rowBand[r], texts[i], "", p === photos[0] && photos.length > 1 && !!key);
         ctx.restore();
       }
-      if (keyBadgeOn()) {
+      if (keyBadgeOn() && !p.isMap) {
         ctx.save();
         ctx.translate(x, y + (rowH[r] - heights[i]));
         drawKeyBadgeAt(cellW, heights[i], bigAt[i]);
@@ -1069,14 +1437,58 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     });
   }
 
+  /* One entry instead of two: the location phrase ("H5 우측", "서편 134 좌측 뒤쪽") also chooses the map.
+     Runs only when the phrase has changed, so a choice made by hand in the map box is kept. */
+  var lastPlaceText = "", mapFromText = false;
+  function syncMapFromPlace() {
+    var t = placeInput.value;
+    if (t === lastPlaceText) return;
+    lastPlaceText = t;
+    var auto = document.getElementById("mapAuto");
+    if (!auto || !auto.checked) return;
+    var place = null, zone = 0, m;
+    if (!/동편|지하/.test(t)) {
+      if ((m = /(?:^|[^A-Za-z0-9])H\s*([1-7])(?!\d)/i.exec(t))) { place = "t1h"; zone = Number(m[1]); }
+      else if ((m = /(?:^|\D)13([1-9])(?!\d)/.exec(t))) { place = "t2w"; zone = Number(m[1]); }
+    }
+    if (!place) {
+      if (mapFromText && mapZone) { mapZone = 0; mapFromText = false; resumeAt = 0; }
+      return;
+    }
+    if (place !== mapPlace) {
+      mapPlace = place;
+      document.getElementById(place === "t1h" ? "placeT1" : "placeT2").checked = true;
+      fillZoneKeys();
+    }
+    var moved = zone !== mapZone;
+    mapZone = zone; mapFromText = true; resumeAt = 0;
+    if (/좌측|왼/.test(t)) document.getElementById("mapLeft").checked = true;
+    else if (/우측|오른/.test(t)) document.getElementById("mapRight").checked = true;
+    if (/(중간|가운데|중앙)\S*\s*(뒤|뒷|안)/.test(t)) document.getElementById("mapMid2").checked = true;
+    else if (/중간|가운데|중앙/.test(t)) document.getElementById("mapMid").checked = true;
+    else if (/앞|입구/.test(t)) document.getElementById("mapFront").checked = true;
+    else if (/뒤|뒷|안쪽|끝/.test(t)) document.getElementById("mapBack").checked = true;
+    else if (moved) document.getElementById("mapMid").checked = true;   // another aisle: do not keep the old part
+  }
   function render() {
+    syncMapFromPlace();
+    buildMap();
+    var mp = document.getElementById("mapPreview");
+    document.getElementById("mapMore").hidden = !mapItem;
+    if (mapItem) {
+      mp.width = mapItem.W; mp.height = mapItem.H;
+      mp.getContext("2d").drawImage(mapItem.img, 0, 0);
+    }
+    Array.prototype.forEach.call(document.querySelectorAll("#zoneKeys button"), function (b) {
+      b.setAttribute("aria-pressed", Number(b.getAttribute("data-zone")) === mapZone ? "true" : "false");
+    });
     var p = photos[cur] || null;
     viewTop = drawSingle(canvas, p, false);
     drawThumbs();
     var n = photos.length;
     badge.hidden = n > 0;
     thumbs.hidden = n === 0;
-    var m = chosen().length;
+    var m = outList().length;
     keyInput.hidden = keyInside.checked;
     keyInputInside.hidden = !keyInside.checked;
     photoTools.hidden = n === 0;
@@ -1088,7 +1500,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     moveBack.hidden = moveFwd.hidden = n < 2;
     modeBox.hidden = m < 2;
     saveBtn.disabled = busy || m === 0;
-    resetBtn.disabled = busy || (n === 0 && !placeInput.value && !carInput.value);
+    resetBtn.disabled = busy || (n === 0 && !placeInput.value && !carInput.value && !mapZone);
     // the separate share button is only for Android phones on the web page, and not for ZIP
     shareBtn.hidden = !(typeof STANDALONE !== "undefined" && STANDALONE && IS_ANDROID && navigator.canShare) || (m > 1 && modeZip.checked);
     shareBtn.disabled = busy || m === 0;
@@ -1535,6 +1947,9 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     hideRedo();
     placeInput.value = "";
     carInput.value = "";
+    mapZone = 0;
+    document.getElementById("mapRight").checked = true;
+    document.getElementById("mapMid").checked = true;
     document.getElementById("keyWheel").checked = true;
     overlay.hidden = true;
     setStatus("새 차량을 시작합니다.");
@@ -1622,7 +2037,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   }
 
   function baseName() {
-    var d = photos[0].stamp;
+    var d = (photos[0] || mapItem || { stamp: new Date() }).stamp;
     return "주차_" + (carNo() ? carNo() + "_" : "") + pad(d.getMonth() + 1) + pad(d.getDate()) + "_" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
   }
 
@@ -1678,7 +2093,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 
   // each job makes one output file
   function buildJobs() {
-    var list = chosen(), n = list.length, base = baseName();
+    var list = outList(), n = list.length, base = baseName();
     if (n > 1 && modeZip.checked) {
       return [{
         name: base + ".zip",
@@ -1687,7 +2102,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
           for (var i = 0; i < list.length; i++) {
             var c = document.createElement("canvas");
             drawSingle(c, list[i]);
-            entries.push({ name: base + "_" + (photos.indexOf(list[i]) + 1) + ".jpg", blob: await canvasBlob(c, Math.floor(MMS_TOTAL / list.length)) });
+            entries.push({ name: base + "_" + outNo(list[i]) + ".jpg", blob: await canvasBlob(c, Math.floor(MMS_TOTAL / list.length)) });
           }
           return makeZip(entries);
         }
@@ -1696,13 +2111,13 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     if (n > 1 && modeSplit.checked) {
       return list.map(function (p) {
         return {
-          name: base + "_" + (photos.indexOf(p) + 1) + ".jpg",
+          name: base + "_" + outNo(p) + ".jpg",
           blob: function () { var c = document.createElement("canvas"); drawSingle(c, p); return canvasBlob(c, Math.floor(MMS_TOTAL / n)); }
         };
       });
     }
     return [{
-      name: base + (n === 1 && photos.length > 1 ? "_" + (photos.indexOf(list[0]) + 1) : "") + ".jpg",
+      name: base + (n === 1 && (photos.length > 1 || list[0].isMap) ? "_" + outNo(list[0]) : "") + ".jpg",
       blob: function () {
         var c = document.createElement("canvas");
         if (n > 1) drawMerged(c, list); else drawSingle(c, list[0]);
@@ -1710,19 +2125,6 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       }
     }];
   }
-
-  var pendingFiles = null;
-  var overlayShare = document.getElementById("overlayShare");
-  var overlayMsg = document.getElementById("overlayMsg");
-  overlayShare.addEventListener("click", function () {
-    if (!pendingFiles) return;
-    // called straight from the tap, so the phone allows the share sheet
-    navigator.share({ files: pendingFiles }).then(function () {
-      overlay.hidden = true;
-      markSaved();
-      setStatus("공유 창으로 넘겼습니다.");
-    }).catch(function () {});
-  });
 
   function showOverlay(blobs, files) {
     pendingFiles = files || null;
@@ -1854,7 +2256,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   async function writeToDir(dir, jobs, blobs) {
     // with a vehicle number, each vehicle gets its own sub-folder, which the Gallery shows as its own album
     if (carNo()) {
-      var d = photos[0].stamp;
+      var d = (photos[0] || mapItem || { stamp: new Date() }).stamp;
       try { dir = await dir.getDirectoryHandle(carNo() + "_" + pad(d.getMonth() + 1) + pad(d.getDate()), { create: true }); }
       catch (e) {}
     }
@@ -1916,7 +2318,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       "누른 사진은 갤러리의 Download 앨범에 저장됩니다.",
       blobs.map(function (b, k) {
         var m = /_(\d)\.jpg$/.exec(jobs[k].name);
-        var label = (m ? m[1] : k + 1) + "번 사진 저장";
+        var label = (m && m[1] === "0") ? "약도 저장" : (m ? m[1] : k + 1) + "번 사진 저장";
         return { label: label, main: true, run: function (btn) {
           anchorSave(jobs[k].name, b);
           if (btn.className !== "done") left--;
@@ -2046,7 +2448,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       var m = /_(\d)\.jpg$/.exec(jobs[k].name);
       var btn = document.createElement("button");
       btn.type = "button";
-      btn.textContent = m ? m[1] + "번" : String(k + 1) + "번";
+      btn.textContent = (m && m[1] === "0") ? "약도" : (m ? m[1] + "번" : String(k + 1) + "번");
       btn.addEventListener("click", function () { anchorSave(jobs[k].name, b); });
       redoBtns.appendChild(btn);
     });
@@ -2054,7 +2456,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   }
 
   function runSave(mode) {
-    if (!chosen().length || busy) return;
+    if (!outList().length || busy) return;
     hideRedo();
     busy = true;
     saveBtn.disabled = true;
@@ -2073,6 +2475,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   /* ---------- start ---------- */
 
   drawRecent();
+  fillZoneKeys();
   render();
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(render).catch(function () {});
