@@ -601,8 +601,9 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   function messageText() {
     var key = keyText(), place = placeInput.value.trim(), car = carNo();
     var lines = ["[두고가 주차대행]" + (car ? " " + car : "")];
-    if (key) lines.push("※ 출발 전 꼭 확인해 주세요: " + key);
-    if (place) lines.push("주차 위치: " + place);
+    if (mapZone) lines.push("1. " + mapCfg().first + " (" + mapCfg().where + ")");
+    if (place) lines.push((mapZone ? "2. " : "") + "주차 위치: " + place);
+    if (key) lines.push((mapZone ? "3. " : "") + "※ 출발 전 꼭 확인해 주세요: " + key);
     lines.push("사진을 함께 보내드립니다.");
     return lines.join("\n");
   }
@@ -1032,7 +1033,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
           arrives are not confirmed yet, so its steps name the pillar number instead of counting aisles. */
   var MAPS = {
     t1h: {
-      line: "1터미널 단기주차장 · 지상 · 12번 출구 앞", terminal: "1터미널", exit: "12번 출구",
+      line: "1터미널 단기주차장 · 지상 · 12번 출구 앞", first: "먼저 12번 출구로 나오세요", where: "1터미널 지상 단기주차장", terminal: "1터미널", exit: "12번 출구",
       names: ["H1", "H2", "H3", "H4", "H5", "H6", "H7"],
       x0: 15, pitch: 42, colW: 11, rdx: 27, adx: 19, zw: 38,
       tops: [[40, 54], [54, 71], [71, 89], [89, 103], [103, 121], [121, 135], [135, 143]],
@@ -1049,7 +1050,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     // Terminal 1, basement 1, zone H: aisles H10..H18 left to right; the underground passage comes out in front of H15.
     // No road to cross here, so the plan ends at the passage exit ("under").
     t1b: {
-      line: "1터미널 단기주차장 · 지하 1층 · H구역", terminal: "1터미널 지하 1층", exit: "지하 통로 출구",
+      line: "1터미널 단기주차장 · 지하 1층 · H구역", first: "먼저 지하 통로로 나오세요", where: "1터미널 지하 1층 H구역", terminal: "1터미널 지하 1층", exit: "지하 통로 출구",
       names: ["H10","H11","H12","H13","H14","H15","H16","H17","H18"],
       x0: 12, pitch: 33, colW: 9, rdx: 21, adx: 15, zw: 30,
       tops: null, bots: null,
@@ -1061,7 +1062,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       }
     },
     t2w: {
-      line: "2터미널 단기주차장 · 1층 서편 · 3번 출구 앞", terminal: "2터미널", exit: "3번 출구",
+      line: "2터미널 단기주차장 · 1층 서편 · 3번 출구 앞", first: "먼저 3번 출구로 나오세요", where: "2터미널 단기주차장 1층 서편", terminal: "2터미널", exit: "3번 출구",
       names: ["131", "132", "133", "134", "135", "136", "137", "138", "139"],
       x0: 12, pitch: 33, colW: 9, rdx: 21, adx: 15, zw: 30,
       tops: null, bots: null,
@@ -1118,9 +1119,13 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
 
     // address block: the zone is the largest thing on the card
     ctx.textAlign = "left";
+    ctx.fillStyle = "#d4580f";
+    ctx.font = "700 36px " + FONT;
+    fillTextMid(cfg.first, 40, top + 46);
+    var fw = ctx.measureText(cfg.first).width;
     ctx.fillStyle = "#5b6470";
-    ctx.font = "500 30px " + FONT;
-    fillTextMid(cfg.line, 40, top + 44);
+    ctx.font = "500 24px " + FONT;
+    fillTextMid(cfg.where, 40 + fw + 18, top + 48);
     ctx.fillStyle = "#252e3b";
     ctx.font = "700 112px " + FONT;
     var zone = cfg.names[mapZone - 1];
