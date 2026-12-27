@@ -361,10 +361,11 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
   <fieldset id="mapBox">
     <legend>약도 넣기</legend>
     <label class="check" style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:14px">
-      <input type="checkbox" id="mapAuto" checked> 위치 문구에 맞춰 자동 선택 (예: H5 우측, 서편 134 좌측)
+      <input type="checkbox" id="mapAuto" checked> 위치 문구에 맞춰 자동 선택 (예: H5 우측, 지하 H16 좌측, 서편 134 좌측)
     </label>
     <div class="seg" style="margin-bottom:8px">
       <label><input type="radio" name="mapPlace" id="placeT1" value="t1h" checked><span>1터미널 H구역</span></label>
+      <label><input type="radio" name="mapPlace" id="placeB1" value="t1b"><span>1터미널 지하 H</span></label>
       <label><input type="radio" name="mapPlace" id="placeT2" value="t2w"><span>2터미널 서편 1층</span></label>
     </div>
     <div class="keys zones" id="zoneKeys"></div>
@@ -1045,6 +1046,20 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
             : "횡단보도를 건너 왼쪽, " + nth[3 - z] + " 번째 통로 " + name];
       }
     },
+    // Terminal 1, basement 1, zone H: aisles H10..H18 left to right; the underground passage comes out in front of H15.
+    // No road to cross here, so the plan ends at the passage exit ("under").
+    t1b: {
+      line: "1터미널 단기주차장 · 지하 1층 · H구역", terminal: "1터미널 지하 1층", exit: "지하 통로 출구",
+      names: ["H10","H11","H12","H13","H14","H15","H16","H17","H18"],
+      x0: 12, pitch: 33, colW: 9, rdx: 21, adx: 15, zw: 30,
+      tops: null, bots: null,
+      planter: false, lift: null, lanes: false, labelsBelow: false, pillars: true, under: true, cx: 192, laneY: 217,
+      steps: function (z, name) {
+        return ["지하 통로로 나오면 정면이 H15 통로입니다",
+          z === 6 ? "기둥 번호 H15 통로로 곧장 들어갑니다"
+          : "기둥 번호 " + name + " 통로 · 정면 H15에서 " + (z < 6 ? "왼쪽으로 " + (6 - z) : "오른쪽으로 " + (z - 6)) + "줄"];
+      }
+    },
     t2w: {
       line: "2터미널 단기주차장 · 1층 서편 · 3번 출구 앞", terminal: "2터미널", exit: "3번 출구",
       names: ["131", "132", "133", "134", "135", "136", "137", "138", "139"],
@@ -1091,7 +1106,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var segKo = seg === "front" ? "앞쪽" : (seg === "back" ? "안쪽" : (seg === "mid2" ? "중간 뒤" : "중간 앞"));
     var key = keyText();
     var top = logoHeight(W);
-    var addrH = 186, mapH = Math.round(356 * s), stepsH = 214;
+    var addrH = 186, mapH = Math.round((cfg.under ? 296 : 356) * s), stepsH = 214;
     var keyH = key ? keyStripHeight(W) + 14 : 0;
     var c = mapCanvas;
     c.width = W;
@@ -1128,7 +1143,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     ctx.translate(0, top + addrH);
     ctx.scale(s, s);
     ctx.fillStyle = "#eef0f2";
-    ctx.fillRect(0, 0, 320, 356);
+    ctx.fillRect(0, 0, 320, cfg.under ? 296 : 356);
     var i, x0, selected, N = cfg.names.length;
     var topOf = function (zi, c2) { return cfg.tops ? cfg.tops[zi][c2] : 40; };
     var botOf = function (zi, c2) { return cfg.bots ? cfg.bots[zi][c2] : 190; };
@@ -1186,9 +1201,12 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       fillTextMid("승강기", cfg.lift[0] + cfg.lift[2] / 2, cfg.lift[1] + cfg.lift[3] / 2);
     }
     // road with a real zebra crossing; at Terminal 1 a yellow line splits it into two lanes
-    ctx.fillStyle = "#6b7480"; ctx.fillRect(0, 226, 320, 60);
+    var dy = cfg.under ? -60 : 0;      // no road in the basement: everything below the rows moves up
+    ctx.fillStyle = "#6b7480"; if (!cfg.under) ctx.fillRect(0, 226, 320, 60);
     ctx.fillStyle = "#ffffff";
-    if (cfg.lanes) {
+    if (cfg.under) {
+      // nothing to cross
+    } else if (cfg.lanes) {
       [230, 237, 244, 251, 259, 266, 273, 280].forEach(function (y, n) { ctx.fillRect(CX - 26, y, 52, n === 3 ? 3 : 4); });
       ctx.fillStyle = "#f2c230"; ctx.fillRect(0, 255, 320, 2);
       ctx.fillStyle = "#e6e9ed"; ctx.font = "500 11px " + FONT; ctx.textAlign = "right";
@@ -1197,13 +1215,15 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     } else {
       [230, 237, 244, 251, 258, 265, 272, 279].forEach(function (y) { ctx.fillRect(CX - 26, y, 52, 4); });
     }
-    ctx.fillStyle = "#d9dde2"; ctx.fillRect(0, 286, 320, 38);
-    ctx.fillStyle = "#252e3b"; ctx.fillRect(0, 324, 320, 32);
+    ctx.fillStyle = "#d9dde2"; ctx.fillRect(0, 286 + dy, 320, 38);
+    ctx.fillStyle = "#252e3b"; ctx.fillRect(0, 324 + dy, 320, 32);
     ctx.fillStyle = "#ffffff"; ctx.font = "500 12px " + FONT; ctx.textAlign = "left";
-    fillTextMid(cfg.terminal, 14, 340);
-    ctx.fillStyle = "#ee8031"; ctx.fillRect(CX - 39, 324, 78, 32);
-    ctx.fillStyle = "#ffffff"; ctx.font = "700 13px " + FONT; ctx.textAlign = "center";
-    fillTextMid(cfg.exit, CX, 340);
+    fillTextMid(cfg.terminal, 14, 340 + dy);
+    ctx.font = "700 13px " + FONT;
+    var ew = Math.max(78, ctx.measureText(cfg.exit).width + 16);
+    ctx.fillStyle = "#ee8031"; ctx.fillRect(CX - ew / 2, 324 + dy, ew, 32);
+    ctx.fillStyle = "#ffffff"; ctx.textAlign = "center";
+    fillTextMid(cfg.exit, CX, 340 + dy);
 
     // the quarter of the row where the car is (each row is split by its own length)
     var zi = mapZone - 1;
@@ -1225,7 +1245,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     ctx.save();
     ctx.setLineDash([6, 4]); ctx.lineJoin = "round"; ctx.lineWidth = 3; ctx.strokeStyle = "#e0262d";
     ctx.beginPath();
-    ctx.moveTo(sx, 284); ctx.lineTo(sx, LY); ctx.lineTo(ax, LY); ctx.lineTo(ax, bcy); ctx.lineTo(ax + (right ? 5 : -5), bcy);
+    ctx.moveTo(sx, 284 + dy); ctx.lineTo(sx, LY); ctx.lineTo(ax, LY); ctx.lineTo(ax, bcy); ctx.lineTo(ax + (right ? 5 : -5), bcy);
     ctx.stroke();
     ctx.restore();
     // "your car" label: right of the zone if it fits and does not cover the lift; else left; else above
@@ -1248,18 +1268,19 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     ctx.fillStyle = "#252e3b"; roundRect(ax - 13, mouthY - 7, 26, 14, 3.5); ctx.fill();
     ctx.fillStyle = "#ffffff"; ctx.font = "700 10px " + FONT; ctx.textAlign = "center";
     fillTextMid(zone, ax, mouthY);
-    var dots = [[sx, 256]];
+    var dots = [cfg.under ? null : [sx, 256]];
     dots.push([ax, Math.min((LY + bcy) / 2 + 6, mouthY - 22)]);
     dots.forEach(function (d, n) {
+      if (!d) return;
       ctx.fillStyle = "#252e3b"; ctx.beginPath(); ctx.arc(d[0], d[1], 9, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#ffffff"; ctx.font = "700 11px " + FONT; ctx.textAlign = "center";
       fillTextMid(String(n + 1), d[0], d[1]);
     });
     // where the customer stands, and which way they face
     ctx.fillStyle = "#e0262d";
-    ctx.beginPath(); ctx.moveTo(sx, 288); ctx.lineTo(sx - 8, 302); ctx.lineTo(sx + 8, 302); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(sx, 288 + dy); ctx.lineTo(sx - 8, 302 + dy); ctx.lineTo(sx + 8, 302 + dy); ctx.closePath(); ctx.fill();
     ctx.font = "700 11px " + FONT; ctx.textAlign = "center";
-    fillTextMid("지금 서 계신 곳", sx, 313);
+    fillTextMid("지금 서 계신 곳", sx, 313 + dy);
     // a small traveller with a suitcase, to the right of the arrow
     (function (px, py) {
       ctx.fillStyle = "#252e3b"; ctx.strokeStyle = "#252e3b"; ctx.lineCap = "round"; ctx.lineJoin = "round";
@@ -1271,7 +1292,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
       ctx.lineWidth = 1.1;                                                                // suitcase with handle
       ctx.beginPath(); ctx.moveTo(px + 4, py + 8.5); ctx.lineTo(px + 7.6, py + 8.5); ctx.lineTo(px + 7.6, py + 11); ctx.stroke();
       roundRect(px + 5.4, py + 11, 5.2, 6.6, 1.2); ctx.fill();
-    })(sx + 18, 286.6);
+    })(sx + 18, 286.6 + dy);
     ctx.restore();
 
     // steps in walking order
@@ -1459,7 +1480,8 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     var auto = document.getElementById("mapAuto");
     if (!auto || !auto.checked) return;
     var place = null, zone = 0, m;
-    if (!/동편|지하/.test(t)) {
+    if ((m = /(?:^|[^A-Za-z0-9])H\s*1([0-8])(?!\d)/i.exec(t))) { place = "t1b"; zone = Number(m[1]) + 1; }
+    else if (!/동편|지하/.test(t)) {
       if ((m = /(?:^|[^A-Za-z0-9])H\s*([1-7])(?!\d)/i.exec(t))) { place = "t1h"; zone = Number(m[1]); }
       else if ((m = /(?:^|\D)13([1-9])(?!\d)/.exec(t))) { place = "t2w"; zone = Number(m[1]); }
     }
@@ -1469,7 +1491,7 @@ details .inner { display: flex; flex-direction: column; gap: 14px; padding-top: 
     }
     if (place !== mapPlace) {
       mapPlace = place;
-      document.getElementById(place === "t1h" ? "placeT1" : "placeT2").checked = true;
+      document.getElementById({ t1h: "placeT1", t1b: "placeB1", t2w: "placeT2" }[place]).checked = true;
       fillZoneKeys();
     }
     var moved = zone !== mapZone;
